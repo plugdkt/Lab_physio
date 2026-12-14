@@ -1,0 +1,1492 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<script src="api/auth.js"></script>
+<script src="db-shim.js"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Staff schedule-Physiology-UP</title>
+<meta name="claude:search" content="A lab-supervision roster tool for a university physiology course, kept separately for each academic year and semester. Enter teachers, courses and sections with their weekly time slots, and lab topics with lecturer and lead instructors, then press shuffle to randomly assign supervisors so every teacher gets an equal number of sessions and morning, afternoon and evening slots. Shows a fairness bar chart, a topic-by-teacher count matrix and a week-by-week timetable with editable assignments. Styled in deep purple and gold with a purple header band and gold highlights for leads and totals. Like a duty roster or rota generator.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a department rota tool, exact and calm
+   IDEA a university timetable in the institution's purple and gold: hanging day/time column, purple rules, gold marks the lead
+   PICTURE the fairness bars: every teacher's sessions split into เช้า/บ่าย/เย็น (gold, violet, deep purple), equal lengths = fair
+   COLOUR white ground, deep purple header band and rules, gold for current/lead/totals, red only for problems
+   TYPE Archivo wide 800 numerals + IBM Plex Sans Thai
+   LAYOUT purple header band with gold edge holds title and tabs; views below on white; phone stacks */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#120c19);--ink:light-dark(#1c1226,#f3eefa);--mute:light-dark(#6b6077,#a89cb8);--line:light-dark(#e7e1ef,#2f263b);--panel:light-dark(#f7f3fb,#1c1526);--red:light-dark(#d1002a,#ff4d64);--pu:light-dark(#4f1d84,#c4a3f0);--hd:light-dark(#3d1468,#241040);--gold:light-dark(#c99a1e,#e6bf4a);--goldp:light-dark(#fbf3dc,#2c2414);--sM:light-dark(#e3c25f,#a8862a);--sA:light-dark(#9877c8,#8a6bc0);--sE:light-dark(#3d1468,#dccbf5)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "IBM Plex Sans Thai",system-ui,sans-serif;overflow-x:clip}
+.band{padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+header{background:var(--hd);color:#fff;border-top:6px solid var(--gold);border-bottom:5px solid var(--gold);padding-top:22px}
+header h1{color:#fff}
+header .sub,header .back,header .term{color:#d8c8ee}
+header .back:hover{color:var(--gold)}
+header .tname{color:#fff}
+h1{font:700 clamp(30px,4.4vw,46px)/1.05 "IBM Plex Sans Thai",sans-serif;letter-spacing:-.02em;margin:0}
+.sub{color:var(--mute);margin:6px 0 0}
+.ttl{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:12px 24px}
+.term{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+#term{font-weight:700;font-size:17px;width:auto;min-width:11em;border:2px solid var(--gold)}
+.tabs{display:flex;flex-wrap:wrap;gap:0;margin-top:22px}
+.tabs a{padding:10px 16px;color:#fff;text-decoration:none;font-weight:600;border:2px solid transparent;border-bottom:0;min-height:44px;display:flex;align-items:center;gap:8px}
+.tabs .grp{align-self:center;font-size:13px;font-weight:700;color:var(--gold);padding:0 8px 0 0}
+.tabs a:hover{background:rgba(255,255,255,.1)}
+.tabs .g2{margin-left:18px;padding-left:18px;border-left:2px solid rgba(255,255,255,.25)}
+.tp tr.no td{color:var(--mute)}.tp tr.no input,.tp tr.no select{opacity:.6}
+.ed tr.lecrow td{background:var(--panel)}
+.part{border-top:3px solid var(--pu);padding-top:12px;margin-top:22px}
+.part h3{margin-bottom:6px}
+.part .cnt{font-weight:400;font-size:15px;color:var(--mute);margin-left:6px}
+.seg{display:flex;flex-wrap:wrap;gap:0;margin:14px 0 18px}
+.seg button{border-width:2px;font-weight:600}
+.seg button+button{border-left-width:0}
+.seg button b{font:800 15px Archivo,sans-serif;font-stretch:112%;margin-right:4px}
+.seg button span{font-weight:400;color:var(--mute);margin-left:4px}
+.seg button[aria-pressed=true]{background:var(--pu);border-color:var(--pu);color:var(--bg)}
+.seg button[aria-pressed=true] span{color:var(--bg)}
+.back{color:var(--mute);text-decoration:none;font-size:14px;display:inline-block;min-height:32px}
+.back:hover{color:var(--pu)}
+.tname{font-size:clamp(24px,3vw,32px);margin:0}
+.sub2{margin-top:14px;border-top:1px solid rgba(255,255,255,.18)}
+.sub2 a{min-height:40px;padding:8px 14px}
+.terms{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:18px}
+.tc{border-top:6px solid var(--pu);background:var(--panel);padding:16px;display:flex;flex-direction:column;gap:10px}
+.tc>.tf{margin-top:auto;display:flex;flex-direction:column;gap:10px}
+.tc button.pri.lk{background:light-dark(#1f7a44,#5cc98a);border-color:light-dark(#1f7a44,#5cc98a);color:var(--bg)}
+.dlg-e{margin:0 auto 0 0;color:var(--red);font-weight:600;align-self:center}#dlg .req{color:var(--red)}#dlg [aria-invalid=true]{outline:2px solid var(--red)}
+.tc.cur{border-top-color:var(--gold);background:var(--goldp)}
+.tc h3{font-size:22px}
+.tc dl{display:grid;grid-template-columns:auto 1fr;gap:2px 12px;margin:0;font-size:14px}
+.tc dt{color:var(--mute)}.tc dd{margin:0;font-weight:600}
+.tc .st{font-size:14px;color:var(--mute)}.tc .st.bad{color:var(--red);font-weight:600}
+.tabs a b{font:800 15px Archivo,sans-serif;font-stretch:112%;color:var(--gold)}
+.tabs a[aria-current]{background:var(--gold);color:#2a0d4a}
+.tabs a[aria-current] b{color:#2a0d4a}
+.view{display:none;padding-block:28px 64px}
+.view.on{display:block}
+h2{font:700 24px/1.2 "IBM Plex Sans Thai",sans-serif;margin:0 0 6px;color:var(--pu)}
+h3{font:700 19px/1.3 "IBM Plex Sans Thai",sans-serif;margin:0}
+.hint{color:var(--mute);margin:0 0 16px;max-width:70ch}
+.num{font-family:Archivo,sans-serif;font-stretch:112%;font-weight:800;font-variant-numeric:tabular-nums}
+button,.btn{font:600 15px "IBM Plex Sans Thai",sans-serif;min-height:44px;padding:8px 16px;border:2px solid var(--pu);background:var(--bg);color:var(--pu);cursor:pointer;border-radius:0}
+button.pri{background:var(--pu);color:var(--bg)}
+button.red{background:var(--gold);border-color:var(--gold);color:#2a0d4a}
+button:hover{outline:3px solid var(--goldp)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+input,select,textarea{font:16px "IBM Plex Sans Thai",sans-serif;color:var(--ink);background:var(--bg);border:1.5px solid var(--sA);padding:8px 10px;min-height:44px;border-radius:0;width:100%}
+input[type=checkbox]{width:22px;height:22px;min-height:0;accent-color:var(--pu)}
+.ctrl{display:flex;flex-wrap:wrap;gap:10px;align-items:end;margin:0 0 18px}
+.ctrl label{display:grid;gap:4px;font-size:14px;color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));border-top:3px solid var(--pu);margin-bottom:26px}
+.figs div{padding:12px 16px 12px 0;border-bottom:1px solid var(--line)}
+.figs .num{font-size:clamp(34px,5vw,52px);line-height:1;display:block;color:var(--pu)}
+.figs span{color:var(--mute);font-size:14px}
+.figs .bad .num{color:var(--red)}
+.grid2{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:40px;align-items:start}
+.bars{display:grid;gap:6px}
+.sumgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:40px;align-items:start}
+@media(max-width:900px){.sumgrid{grid-template-columns:minmax(0,1fr)}}
+.tt-draft{color:var(--red);font-weight:700;margin:4px 0 8px}
+.sumgrid.sumstack{grid-template-columns:minmax(0,1fr);margin-top:40px}
+.sbox h3{margin-bottom:4px}
+.sgrp{margin-top:40px;border-top:3px solid var(--pu);padding-top:12px}
+.mx td.hi{font-weight:800}
+.mx tr.sub td{color:var(--mute)}
+.mx td.k{white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.5em;gap:10px;align-items:center}
+.bar .k{font:800 16px/1.15 Archivo,sans-serif;font-stretch:112%}
+.bar .k small{display:block;font:400 13px/1.3 "IBM Plex Sans Thai",sans-serif;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media(max-width:600px){.bar{grid-template-columns:minmax(0,7.5em) minmax(0,1fr) 5.6em}}
+.bar .k.off{color:var(--mute);text-decoration:line-through}
+.trk{display:flex;height:26px}
+.trk i{display:block;height:100%}
+.trk .Md{background:light-dark(#1f7a6e,#5cc9b8)}.trk .M{background:var(--sM)}.trk .A{background:var(--sA)}.trk .E{background:var(--sE)}
+.bar .v{white-space:nowrap;text-align:right;font-size:14px;color:var(--mute)}
+.bar .v b{font:800 18px Archivo,sans-serif;font-stretch:112%;color:var(--ink);margin-right:4px}
+.leg{display:flex;flex-wrap:wrap;gap:14px;font-size:14px;color:var(--mute);margin:12px 0 0}
+.leg i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+th{font-weight:600;color:var(--mute);white-space:nowrap}
+thead th{border-bottom:2px solid var(--pu);color:var(--pu)}
+.mx td,.mx th{text-align:right;font-variant-numeric:tabular-nums}
+.mx td:first-child,.mx th:first-child{text-align:left;white-space:nowrap}
+.mx .z{color:var(--line)}
+.mx tr.sum td{font-weight:700;border-top:2px solid var(--gold);background:var(--goldp)}
+.mx tr.gp td{font-weight:700;padding-top:14px;color:var(--mute)}
+.wk{margin-top:36px;border-top:3px solid var(--pu);padding-top:12px}
+.wkh{display:flex;flex-wrap:wrap;gap:4px 18px;align-items:baseline;margin-bottom:6px}
+.wkh .num{font-size:30px;color:var(--pu)}
+.wkt{color:var(--mute);font-size:14px;margin:0 0 6px}
+.wkt b{color:var(--ink)}
+.ses{display:grid;grid-template-columns:8.6em minmax(0,1fr);gap:16px;padding:12px 0;border-bottom:1px solid var(--line)}
+.when b{font:800 22px/1 Archivo,"IBM Plex Sans Thai",sans-serif;font-stretch:112%;display:block}
+.when span{display:block;font-size:14px;color:var(--mute);white-space:nowrap}
+.what .t{font-weight:700}
+.what .t small{font-weight:400;color:var(--mute);font-size:15px;margin-left:6px}
+.what .m{font-size:14px;color:var(--mute)}
+.staff{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;align-items:center}
+.chip{width:auto;min-height:36px;padding:4px 26px 4px 10px;font:800 15px Archivo,sans-serif;font-stretch:112%;border:1.5px solid var(--sA)}
+.chip.lead{border-color:var(--gold);color:var(--pu);background:var(--goldp);border-width:2.5px}
+.chip.empty{border-style:dashed;color:var(--mute)}
+.ses.bad{background:color-mix(in srgb,var(--red) 7%,var(--bg));box-shadow:inset 4px 0 0 var(--red);padding-left:10px}
+.shuf{border:1px solid var(--line);border-left:6px solid var(--pu);background:var(--panel);padding:12px 16px;margin:0 0 14px}
+.shuf .sh{display:flex;justify-content:space-between;align-items:center;gap:10px}.shuf .sh b{font-size:17px}.shuf p{margin:6px 0}
+.shuf table{margin:6px 0;font-size:14px}.shuf td.r,.shuf th.r{text-align:right;font-variant-numeric:tabular-nums}.shuf .up{color:light-dark(#1f7a44,#5cc98a)}.shuf .dn{color:var(--red)}
+.shuf details{margin-top:6px}.shuf summary{cursor:pointer;font-weight:600;color:var(--pu)}
+.ses .why{margin:6px 0 0;color:var(--red);font-weight:600;font-size:14px}
+.chip.conf{background:color-mix(in srgb,var(--red) 16%,var(--bg))}
+.tag{font-size:13px;color:var(--mute);border:1px solid var(--line);padding:2px 8px;background:none;min-height:30px;font-weight:400}
+.ses.hol .when span:first-of-type,.ses .when .hl{color:var(--red)}
+.ses.hol .when b{color:var(--red)}
+.warn{border-left:6px solid var(--red);background:var(--panel);padding:12px 16px;margin:0 0 18px}
+.ed td{padding:5px 4px}
+.ed input,.ed select{min-height:40px;padding:6px 8px}
+.ed .w4{width:5em}.ed .w6{width:7em}.ed .w9{width:10em}
+.tm{display:inline-flex;flex-wrap:wrap;gap:4px}
+.tm select{width:auto;min-width:4.6em;padding:6px 4px}
+.tm select.add{border-style:dashed;color:var(--mute)}
+.del{border:0;color:var(--mute);min-height:40px;padding:4px 10px;background:none}
+.del:hover{color:var(--red)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr));gap:18px}
+.card{border-top:3px solid var(--pu);background:var(--panel);padding:14px 16px 16px}
+.row{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) 5.5em minmax(0,1.4fr) auto;gap:8px;align-items:end}
+.row label,.fld{display:grid;gap:2px;font-size:13px;color:var(--mute)}
+.fld{margin-top:10px}
+.tg{display:flex;flex-wrap:wrap;gap:6px}
+.tg button{min-height:36px;padding:4px 10px;font-size:14px;border-width:1.5px;border-color:var(--sA)}
+.tg button[aria-pressed=true]{background:var(--pu);color:var(--bg);border-color:var(--pu)}
+.tg.lead button[aria-pressed=true]{background:var(--gold);border-color:var(--gold);color:#2a0d4a}
+.tg .cl{font-size:13px;color:var(--mute);align-self:center;margin-right:4px}
+.rm{display:flex;flex-wrap:wrap;gap:6px 14px}
+.rm label{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:14px;color:var(--mute)}
+.ed select.lead{border:2px solid var(--gold);color:var(--pu);background:var(--goldp);font-weight:700}
+.ed select.lead.conf{background:color-mix(in srgb,var(--red) 18%,var(--bg))}
+.tp tr.gp td{font-weight:700;padding-top:16px;border-bottom:2px solid var(--pu);color:var(--pu)}
+.panel{background:var(--panel);padding:16px;margin-top:28px}
+textarea{min-height:140px;font:13px/1.4 ui-monospace,Consolas,monospace}
+/* tables are plain grids: every cell ruled, inputs fill their cell with no box of their own */
+table{border:1px solid var(--line)}
+th,td{border:1px solid var(--line)}
+thead th{background:var(--panel);border-bottom:2px solid var(--pu)}
+.ed td{padding:4px 8px}
+.ed td:has(>input:not([type=checkbox])),.ed td:has(>select),.ed td:has(>.tm){padding:0}
+.ed td>input:not([type=checkbox]),.ed td>select,.ed .tm select{border:0;background:transparent;min-height:42px;padding:6px 8px;width:100%;color:var(--ink)}
+.ed td>input.w4,.ed td>input.w6,.ed td>input.w9,.ed td>select.w9{width:100%;min-width:5em}
+.ed td>input:focus-visible,.ed td>select:focus-visible,.ed .tm select:focus-visible{outline:2px solid var(--gold);outline-offset:-2px;background:var(--goldp)}
+.ed td>input:hover,.ed td>select:hover,.ed .tm select:hover{background:var(--panel)}
+.ed .tm{display:flex;flex-wrap:wrap;gap:0;width:100%}
+.ed .tm select{width:auto;min-width:4.6em;flex:0 0 auto;border-right:1px solid var(--line)}
+.ed .tm select.add{border-style:solid;border-width:0;color:var(--mute)}
+.ed select.lead{border:0;background:var(--goldp);color:var(--pu);font-weight:700;box-shadow:inset 3px 0 0 var(--gold)}
+.ed select.lead.conf{background:color-mix(in srgb,var(--red) 18%,var(--bg));box-shadow:inset 3px 0 0 var(--red)}
+.ed td:has(>label){padding:4px 8px}
+.ed td label input,.ed td .rm input{border:0}
+.mx td,.mx th{border-left:0;border-right:0}
+.mx td:first-child{border-left:1px solid var(--line)}
+.ed td:has(>.cell){padding:0}
+.ed .cell{display:flex;align-items:center;gap:8px;padding-right:8px}
+.ed .cell input:not([type=checkbox]){border:0;background:transparent;min-height:42px;padding:6px 8px;flex:1 1 auto;width:auto;color:var(--ink);font-weight:inherit}
+.ed .cell input:not([type=checkbox]):focus-visible{outline:2px solid var(--gold);outline-offset:-2px;background:var(--goldp)}
+.ed .cell .ck{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-weight:400}
+.ed .cell .u{white-space:nowrap;font-weight:400;color:var(--mute);font-size:14px}/* read-only grid + modal editing */
+.ed td.ro{padding:7px 8px}
+.ed td.ro .disp{display:block}
+.ed td.ro .mt{color:var(--mute)}
+.edt{border:0;color:var(--pu);min-height:36px;padding:4px 10px;background:none;font-weight:600}
+.edt:hover{background:var(--goldp)}
+#dlg,#pwdlg,#cfdlg{border:0;border-top:6px solid var(--gold);padding:0;width:min(600px,calc(100% - 32px));max-height:calc(100% - 32px);background:var(--bg);color:var(--ink)}
+#dlg::backdrop,#pwdlg::backdrop,#cfdlg::backdrop{background:rgba(30,10,50,.55)}
+#dlg .dh,#pwdlg .dh,#cfdlg .dh{background:var(--hd);color:#fff;padding:14px 18px}
+#dlg .dh h3,#pwdlg .dh h3,#cfdlg .dh h3{color:#fff}
+#dlg .dh p,#pwdlg .dh p{margin:2px 0 0;color:#d8c8ee;font-size:14px}
+#dlg .db,#pwdlg .db,#cfdlg .db{padding:16px 18px;display:grid;gap:14px;max-height:65vh;overflow:auto}
+#dlg .fl,#pwdlg .fl{display:grid;gap:4px}
+#dlg .fl>span,#pwdlg .fl>span{font-size:14px;color:var(--mute);font-weight:600}
+#dlg .fl .tm{display:flex;flex-wrap:wrap;gap:6px}
+#dlg .fl .tm select{width:auto;min-width:6em}
+#dlg .fl .cell{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+#dlg .fl .cell input:not([type=checkbox]){flex:1 1 8em;width:auto}
+#dlg .fl .rm{display:grid;gap:8px}
+#dlg .fl label{display:flex;align-items:center;gap:8px}
+#dlg .df,#pwdlg .df,#cfdlg .df{display:flex;justify-content:flex-end;gap:10px;padding:12px 18px;border-top:1px solid var(--line)}/* zebra rows */
+tbody tr:nth-child(even):not(.gp):not(.sum)>td{background:color-mix(in srgb,var(--pu) 6%,var(--bg))}
+tbody tr:not(.gp):hover>td{background:var(--goldp)}
+.ed tr.det>td{background:var(--bg)!important;padding:4px 0 22px 0;border-left:0;border-right:0}
+.detw{margin-left:44px;padding:14px 16px 16px;border-left:4px solid var(--gold);background:var(--panel)}
+.detw .seg{margin:0 0 10px}
+.detw table{background:var(--bg)}
+.detw{margin-left:24px;padding:10px 10px 12px}
+.detw table.ed{font-size:14px}
+.detw table.ed th{padding:5px 6px;line-height:1.25;vertical-align:bottom}
+.detw table.ed td.ro{padding:5px 6px}
+.detw table.ed td:last-child button{min-height:34px;padding:2px 8px}
+.ed tr.mrow.open>td{background:var(--goldp)!important;font-weight:600}
+.ed td.tog{width:44px;padding:0;text-align:center}
+.tgl{border:0;background:none;min-height:40px;width:44px;padding:0;font-size:18px;color:var(--pu)}.wcell{font-size:13px;line-height:1.4}
+.wcell .wd,.whn .wd{white-space:nowrap}.whn{font-size:13px;line-height:1.5}.whn .wd span{color:var(--mute)}.whn .wd.hol{color:var(--red)}
+.wcell .wd span{color:var(--mute)}
+.wcell .hol{color:var(--red)}
+.wcell .hol span{color:var(--red)}
+#sum-dates .r,.dates .r{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+#sum-dates td,.dates td{vertical-align:top}
+#xp{position:fixed;inset:0;z-index:30;background:var(--hd);display:flex;flex-direction:column}
+#xp[hidden]{display:none}
+#xp .xpbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:10px max(16px,2vw);color:#fff;border-bottom:4px solid var(--gold)}
+#xp .xpbar .sp{flex:1}
+#xp .xpbar button{background:transparent;color:#fff;border-color:#fff}
+#xp .xpbar button.pri{background:var(--gold);border-color:var(--gold);color:#2a0d4a}
+#xp iframe{flex:1;border:0;background:#fff;width:100%}#login{position:fixed;inset:0;z-index:40;background:var(--hd);display:grid;place-items:center;padding:16px;border-top:6px solid var(--gold)}
+#login[hidden]{display:none}
+.lgbox{background:var(--bg);width:min(380px,100%);padding:26px 24px;border-top:6px solid var(--gold);display:grid;gap:4px}
+.lgbox .fld{font-size:14px;color:var(--mute)}
+.lge{color:var(--red);margin:6px 0 0;min-height:1.4em;font-size:14px}
+#who{display:flex;align-items:center;gap:10px;color:#d8c8ee;font-size:14px}
+#who[hidden]{display:none}
+#who b{color:#fff}
+#who button{min-height:36px;padding:4px 12px;background:transparent;color:var(--gold);border-color:var(--gold)}
+body.ro-user .edt,body.ro-user .del,body.ro-user [data-act^="add-"],body.ro-user [data-act="shuffle"],body.ro-user [data-act="reset"],body.ro-user [data-act="import-json"]{display:none!important}
+body.ro-user .tabs a[data-v=master],body.ro-user #masterbar{display:none!important}
+body.ro-user .staff select,body.ro-user .chip{pointer-events:none}.lkb{display:inline-block;background:var(--goldp);color:var(--pu);border:1px solid var(--gold);padding:2px 8px;font-size:13px;font-weight:700;margin-right:6px}
+.lkbtn{min-height:36px;padding:4px 12px;font-size:14px}
+tr.locked .del,tr.locked:not(.hed) .edt{display:none!important}
+.lockbar{margin:10px 0 0;padding:8px 12px;background:var(--gold);color:#2a0d4a;font-weight:600;font-size:14px}
+.lockbar[hidden]{display:none}
+body.term-locked :is(#v-labstaff,#v-secs,#v-sections,#v-topics,#v-roster) :is(.edt,.del,[data-act^="add-"],[data-act="shuffle"],[data-act="unlock"],[data-act="reset"]){display:none!important}
+body.term-locked #v-roster :is(.staff select,.chip){pointer-events:none}
+body.ro-user .lkbtn{display:none}#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--hd);color:#fff;border-top:3px solid var(--gold);padding:10px 16px;display:none;gap:14px;align-items:center;z-index:9;max-width:calc(100% - 32px)}
+#toast.on{display:flex}
+#toast button{min-height:34px;padding:2px 12px;border-color:var(--gold);background:var(--hd);color:var(--gold)}
+@media(max-width:900px){.grid2{grid-template-columns:minmax(0,1fr)}.row{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+@media(max-width:600px){.ses{grid-template-columns:5.6em minmax(0,1fr);gap:10px}.when b{font-size:18px}.tabs a{padding:8px 10px;font-size:15px}table{font-size:13px}th,td{padding:6px 4px}}
+@media(prefers-reduced-motion:no-preference){.trk i{transition:width .45s ease}}
+#tt-f{display:block;width:100%;min-width:1040px;height:620px;border:1px solid #d9d2e9;background:#fff}
+tr.nolab>td:nth-child(n+11):nth-child(-n+17){opacity:.4}
+.hdr-r{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.dbst{font-size:13px;color:var(--mute)}.dbst.ok{color:var(--pu)}.dbst.bad{color:var(--red)}
+#tt-list{margin-top:24px}#tt-list tr.past td{color:#8a8494}#tt-list tr.today td{background:#fff2cc;font-weight:600}
+/* แก้ไข / ลบ on every page: same look as the ปีภาค page, with Lucide icons */
+button:is(.edt,.del){display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:4px 12px;font:600 14px "IBM Plex Sans Thai",sans-serif;border:2px solid var(--pu);background:var(--bg);color:var(--pu);white-space:nowrap;vertical-align:middle}
+button:is(.edt,.del):hover{background:var(--goldp);outline:0}
+button.del:hover{border-color:var(--red);color:var(--red);background:var(--bg)}
+button:is(.edt,.del)::before{content:'';width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+button.edt+button.del{margin-left:6px}td:has(>button.del){white-space:nowrap}
+/* ปีภาค: every button looks the same, each with a Lucide icon (lucide.dev, ISC license) */
+#v-terms :is(#t-terms button,[data-act="add-term"]){display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:4px 12px;font:600 14px "IBM Plex Sans Thai",sans-serif;border:2px solid var(--pu);background:var(--bg);color:var(--pu);white-space:nowrap;vertical-align:middle}
+#v-terms :is(#t-terms button,[data-act="add-term"]):hover{background:var(--goldp);outline:0}
+#v-terms #t-terms button.del:hover{border-color:var(--red);color:var(--red);background:var(--bg)}
+#v-terms #t-terms td button+button{margin-left:6px}#t-terms td:last-child{white-space:nowrap}#t-terms th{white-space:normal}
+#v-terms :is(#t-terms button,[data-act="add-term"])::before{content:'';width:16px;height:16px;flex:none;background:currentColor;-webkit-mask:var(--ic) center/contain no-repeat;mask:var(--ic) center/contain no-repeat}
+button.edt{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E")}
+button.del{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18'/%3E%3Cpath d='M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6'/%3E%3Cpath d='M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2'/%3E%3Cline x1='10' x2='10' y1='11' y2='17'/%3E%3Cline x1='14' x2='14' y1='11' y2='17'/%3E%3C/svg%3E")}
+#t-terms .lkbtn{min-width:8.2em;justify-content:center;--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 10 0v4'/%3E%3C/svg%3E")}
+#t-terms .lkbtn.unl{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect width='18' height='11' x='3' y='11' rx='2' ry='2'/%3E%3Cpath d='M7 11V7a5 5 0 0 1 9.9-1'/%3E%3C/svg%3E")}
+#t-terms [data-act="open-term"]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='m12 5 7 7-7 7'/%3E%3C/svg%3E")}
+#v-terms [data-act="add-term"]{--ic:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12h14'/%3E%3Cpath d='M12 5v14'/%3E%3C/svg%3E")}</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <div class="ttl"><h1>Staff schedule-Physiology-UP</h1><div class="hdr-r"><span id="dbst" class="dbst" role="status"></span><div id="who" hidden></div></div></div>
+  <nav class="tabs">
+    <a href="#tt" data-v="tt">ตารางสอน</a>
+    <a href="#terms" data-v="master">ข้อมูลตั้งต้น</a>
+    <a href="#home" data-v="home">กำหนดตารางสอน</a>
+  </nav>
+  <div id="masterbar" hidden>
+    <nav class="tabs sub2" aria-label="ข้อมูลตั้งต้น">
+      <a href="#terms" data-v="terms">ปีภาค</a>
+      <a href="#teachers" data-v="teachers">อาจารย์</a>
+      <a href="#courses" data-v="courses">วิชาและหัวข้อ</a>
+      <a href="#rooms" data-v="rooms">ห้องเรียน</a>
+    </nav>
+  </div>
+  <div id="termbar" hidden>
+    <div class="ttl" style="margin-top:18px"><div><a href="#home" class="back">← ทุกปีภาค</a><h2 class="tname" id="tname"></h2></div></div>
+    <p class="sub" id="sub"></p>
+    <p class="lockbar" id="lockbar" hidden>ปีภาคนี้ล็อกแล้ว ดูและ Export ได้ แต่แก้ไขและสุ่มใหม่ไม่ได้ ปลดล็อกได้ที่ข้อมูลตั้งต้น ปีภาค</p>
+    <nav class="tabs sub2">
+      <a href="#labstaff" data-v="labstaff"><b>1</b>อาจารย์คุมแล็บ</a>
+      <a href="#sections" data-v="sections"><b>2</b>วิชา section และตารางสอน</a>
+      <a href="#topics" data-v="topics"><b>3</b>สรุปรายละเอียด</a>
+      <a href="#roster" data-v="roster"><b>4</b>ผู้คุม lab</a>
+      <a href="#med" data-v="med"><b>5</b>รายวิชาคณะแพทย์</a>
+      <a href="#summary" data-v="summary"><b>6</b>สรุป</a>
+    </nav>
+  </div>
+</div></header>
+
+<main class="band"><div class="wrap">
+  <section class="view" id="v-tt">
+    <h2>ตารางสอน <span class="lt" id="tt-name"></span></h2>
+    <p class="hint" id="tt-hint" style="color:var(--ink)"></p>
+    <p id="tt-draft" class="tt-draft" role="status" hidden></p>
+    <div class="seg ktabs" role="tablist" id="tt-tabs"></div>
+    <div class="ctrl" style="margin-top:14px">
+      <label>ปีภาค<select id="tt-term"></select></label>
+      <label>สัปดาห์<select id="tt-week"></select></label>
+      <label id="tt-pl" hidden>อาจารย์<select id="tt-who"></select></label>
+      <button class="pri" type="button" id="tt-xp">Export / พิมพ์</button>
+    </div>
+    <div class="scroll" style="margin-top:12px"><iframe id="tt-f" title="ตารางสอน"></iframe></div>
+    <div id="tt-list"></div>
+  </section>
+
+  <section class="view" id="v-home">
+    <h2>กำหนดตารางสอน</h2>
+    <div class="terms" id="home-terms"></div>
+    <p style="margin-top:18px"><a class="btn" href="#terms" style="display:inline-flex;align-items:center;text-decoration:none">+ สร้างปีภาคใหม่</a></p>
+  </section>
+
+  <section class="view" id="v-summary">
+    <h2>สรุปคุมแล็บ <span class="lt"></span></h2>
+    <div class="ctrl"><button class="pri" data-xp="1">Export ตารางสอน</button><button data-act="copy-sum">คัดลอกสรุปไปวางใน Excel</button></div>
+    <div class="figs" id="figs"></div>
+    <div class="sgrp"><h3>1. ชั่วโมงบรรยายต่อคน</h3><div class="scroll"><table class="mx" id="sum-lec"></table></div></div>
+    <div class="sumgrid sumstack">
+      <div class="sbox"><h3>2. ภาระคุมแล็บต่อคน</h3>
+        <div class="bars" id="bars"></div>
+        <div class="leg"><span><i style="background:var(--sM)"></i>เช้า</span><span><i style="background:var(--sA)"></i>บ่าย</span><span><i style="background:var(--sE)"></i>เย็น</span><span><i style="background:light-dark(#1f7a6e,#5cc9b8)"></i>คณะแพทย์ (เมนู 5)</span></div></div>
+      <div class="sbox"><h3>3. รวมทุกวิชา</h3><div class="scroll"><table class="mx" id="sum-all"></table></div></div>
+    </div>
+    <div class="sgrp"><h3>หัวข้อไหนเรียนวันไหน</h3><div class="scroll"><table id="sum-dates"></table></div></div>
+    <div id="sum-groups"></div>
+  </section>
+
+  <section class="view" id="v-med">
+    <h2>รายวิชาคณะแพทย์ <span class="lt"></span></h2>
+    <div class="scroll"><table class="ed tp" id="t-med"></table></div>
+    <p><button data-act="add-med">+ เพิ่มรายวิชาคณะแพทย์</button></p>
+    <p class="hint" id="med-hrs"></p>
+  </section>
+
+  <section class="view" id="v-roster">
+    <h2>ผู้คุม lab <span class="lt"></span></h2>
+    <div id="stale"></div>
+    <div class="ctrl">
+      <button class="red" data-act="shuffle">สุ่มใหม่</button>
+      <label>จำนวนรอบที่ลองสุ่ม<input type="number" id="trials" min="1" max="3000" style="width:8em"></label>
+      <button class="pri" data-xp="1">Export ตารางสอน</button><button data-act="copy-tsv">คัดลอกไปวางใน Excel</button>
+      <span class="hint" style="margin:0" id="seed"></span>
+    </div>
+    <div id="shuf" class="shuf" hidden></div>
+    <p class="hint" id="rsum" style="color:var(--ink)"></p>
+    <div id="weeks"></div>
+    <pre id="out" class="panel" hidden style="white-space:pre;overflow:auto;max-height:300px"></pre>
+  </section>
+
+  <section class="view" id="v-teachers">
+    <h2>อาจารย์</h2>
+    <div class="scroll"><table class="ed" id="t-teachers"></table></div>
+    <p><button data-act="add-teacher">+ เพิ่มอาจารย์</button></p>
+  </section>
+
+  <section class="view" id="v-rooms">
+    <h2>ห้องเรียน</h2>
+    <div class="scroll"><table class="ed tp" id="t-rooms"></table></div>
+    <p style="display:flex;gap:10px;flex-wrap:wrap"><button data-act="add-room" data-type="lec">+ เพิ่มห้องบรรยาย</button><button data-act="add-room" data-type="lab">+ เพิ่มห้องปฏิบัติการ</button></p>
+  </section>
+
+  <section class="view" id="v-courses">
+    <h2>วิชาและหัวข้อ</h2>
+    <div class="part"><h3>วิชา <span class="cnt" id="c-cnt"></span></h3>
+      <div class="scroll"><table class="ed" id="t-clist"></table></div>
+      <p><button data-act="add-course">+ เพิ่มวิชา</button></p></div>
+  </section>
+
+  <section class="view" id="v-labstaff">
+    <h2>อาจารย์คุมแล็บ <span class="lt"></span></h2>
+    <div class="scroll"><table class="ed" id="t-lab"></table></div>
+    <p class="hint" id="lab-note" style="margin-top:12px"></p>
+  </section>
+
+  <section class="view" id="v-terms">
+    <h2>ปีภาค</h2>
+    <div class="scroll"><table class="ed" id="t-terms"></table></div>
+    <p><button data-act="add-term">เพิ่มปีภาค</button></p>
+  </section>
+
+
+  <section class="view" id="v-sections">
+    <h2>วิชา section และตารางสอน <span class="lt"></span></h2>
+    <div class="part">
+      <h3>2.1 วิชาและ section <span class="cnt" id="secs-sum"></span></h3>
+      <div class="scroll"><table class="ed" id="t-secs"></table></div>
+      <p><button data-act="add-sec" data-course="">+ เพิ่ม section</button></p>
+    </div>
+  </section>
+
+  <section class="view" id="v-topics">
+    <h2>สรุปรายละเอียด <span class="lt"></span></h2>
+    <div id="tp-warn" style="margin-top:10px"></div>
+    <div class="part"><h3>วิชา <span class="cnt" id="tp-cnt"></span></h3>
+      <div class="scroll"><table class="ed" id="t-tp"></table></div></div>
+    <p class="hint" id="tp-note" style="margin-top:12px"></p>
+    <h3 style="margin-top:32px">หัวข้อเรียนวันไหน</h3>
+    <div class="scroll"><table id="t-dates" class="dates"></table></div>
+  </section>
+</div></main>
+<dialog id="dlg" aria-labelledby="dlg-t"><div class="dh"><h3 id="dlg-t"></h3><p id="dlg-s"></p></div><div class="db" id="dlg-b"></div><div class="df"><p id="dlg-e" class="dlg-e" role="alert" hidden></p><button type="button" id="dlg-x">ยกเลิก</button><button type="button" class="pri" id="dlg-ok">บันทึก</button></div></dialog>
+<dialog id="cfdlg" aria-labelledby="cf-t"><div class="dh"><h3 id="cf-t">สุ่มใหม่</h3></div>
+  <div class="db"><p style="margin:0">ปีภาคนี้มีการกำหนดการสอน<b>รายวิชาคณะแพทย์</b>แล้ว <span id="cf-n"></span><br>การสุ่มใหม่อาจจะทำให้ผู้สอนมีเวลาทับซ้อนกับรายวิชาคณะแพทย์</p></div>
+  <div class="df"><button type="button" id="cf-x">ยกเลิกการสุ่ม</button><button type="button" class="red" id="cf-ok">สุ่มใหม่</button></div></dialog>
+<dialog id="pwdlg" aria-labelledby="pw-t"><form method="dialog" id="pw-f"><div class="dh"><h3 id="pw-t">ปลดล็อกปีภาค</h3><p id="pw-s"></p></div>
+  <div class="db"><label class="fl"><span>รหัสผ่านผู้ดูแลระบบ</span><input type="password" id="pw-p" autocomplete="current-password" required></label><p id="pw-e" class="lge" role="alert"></p></div>
+  <div class="df"><button type="button" id="pw-x">ยกเลิก</button><button type="submit" class="pri" id="pw-ok">ปลดล็อก</button></div></form></dialog>
+<div id="login" hidden><form id="lg-f" class="lgbox" autocomplete="on"><h2>เข้าสู่ระบบ</h2><p class="hint">Staff schedule-Physiology-UP</p>
+  <label class="fld">ชื่อผู้ใช้<input id="lg-u" name="username" autocomplete="username" required></label>
+  <label class="fld">รหัสผ่าน<input id="lg-p" name="password" type="password" autocomplete="current-password" required></label>
+  <p id="lg-e" class="lge" role="alert"></p><button class="pri" type="submit" style="width:100%;margin-top:6px">เข้าสู่ระบบ</button></form></div>
+<div id="xp" hidden><div class="xpbar"><b id="xp-t">ตารางสอน</b><span class="sp"></span><button type="button" class="pri" id="xp-print">พิมพ์ / บันทึก PDF</button><button type="button" id="xp-dl">ดาวน์โหลดไฟล์</button><button type="button" id="xp-close">ปิด</button></div><iframe id="xp-f" title="ตารางสอน"></iframe></div>
+<div id="toast" role="status"><span id="tmsg"></span><button data-act="undo" id="tundo">เลิกทำ</button></div>
+
+<script>
+{
+const DAYS=['จันทร์','อังคาร','พุธ','พฤหัสบดี','ศุกร์'],DS=['จ.','อ.','พ.','พฤ.','ศ.'];
+const SL={M:{n:'เช้า',t:'09.00–12.00'},A:{n:'บ่าย',t:'13.00–16.00'},E:{n:'เย็น',t:'16.00–19.00'}},SK=['M','A','E'];
+const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const KEY='labroster.v1',HRS=3;
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>'x'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+
+// compact list of sections: sec 5–9, sec 1 เครื่องสำอาง
+function secsTxt(L){const S=[...new Set(L.map(x=>x.sid))].map(id=>D.sections.find(s=>s.id===id)).filter(Boolean),other=L.filter(x=>!x.sid&&x.label).map(x=>x.label);
+  if(S.length===1)return ['sec '+S[0].sec+' '+S[0].label,...other].join(', ');
+  const n=S.map(s=>+s.sec).filter(Boolean).sort((a,b)=>a-b),g=[];for(const v of n){const l=g[g.length-1];if(l&&v===l[1]+1)l[1]=v;else g.push([v,v])}
+  return [g.length?'sec '+g.map(([a,b])=>a===b?a:a+'–'+b).join(', '):'',...other].filter(Boolean).join(', ')||'ทุก section'}
+// group lecture rows/occurrences that share the same day, time and room
+function sameSlot(A,key){const m=new Map();for(const x of A){const k=key(x);(m.get(k)||m.set(k,[]).get(k)).push(x)}return [...m.values()]}
+const SEMS=['1','2','ฤดูร้อน'];
+/* SHUF = what the last สุ่มใหม่ changed (kept until closed, undone or the page reloads): {id: term id, before: asg before, after: asg after} */
+let SHUF=null;
+let R=null,D,undo=null,ME=window.SSP_AUTH?((SSP_AUTH.me&&SSP_AUTH.me.id)||''):(sessionStorage.getItem('labroster.me')||'');
+// SSP_UP: every piece of data comes from the SQL Server database (db-shim.js); nothing is built in or cached in the browser.
+// Until the database answers, the page shows one empty term.
+const blankTerm=()=>{const d=new Date();d.setDate(d.getDate()-((d.getDay()+6)%7));const p=n=>String(n).padStart(2,'0');
+  return {id:uid(),year:d.getFullYear()+543,sem:'1',note:'',teachers:[],sections:[],lectures:[],plan:{},lplan:{},asg:{},lock:{},seed:Math.floor(Math.random()*1e6),stale:true,set:{start:d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate()),holidays:[],trials:400}}};
+R={terms:[blankTerm()],courses:[],rooms:[],users:{},mt:[]};R.cur=R.terms[0].id;
+const RT={lec:'ห้องบรรยาย',lab:'ห้องปฏิบัติการ'};
+const roomSel=(type,attr,v)=>{const L=R.rooms.filter(r=>r.type===type).sort((a,b)=>a.code.localeCompare(b.code));
+  return `<select class="w6" ${attr} data-f="room"${v&&!L.some(r=>r.code===v)?' style="color:var(--red)" title="ไม่อยู่ในข้อมูลตั้งต้น'+RT[type]+'"':''}><option value="">-</option>${v&&!L.some(r=>r.code===v)?`<option selected>${esc(v)}</option>`:''}${L.map(r=>`<option value="${esc(r.code)}"${r.code===v?' selected':''}>${esc(r.code)}${r.cap?' ('+esc(r.cap)+')':''}</option>`).join('')}</select>`};
+const pick=()=>{D=R.terms.find(t=>t.id===R.cur)||R.terms[0];R.cur=D.id};pick();
+// R.mt = master teachers. A locked term keeps its own copy of the master data (courses, topics, teachers) taken when it was locked,
+// so later edits or deletions in the master do not change it
+const SNAP=X=>!!(X&&X.locked&&X.snap);
+const CS=X=>SNAP(X=X||D)?X.snap.courses:R.courses;
+const mkSnap=()=>({at:ymd(new Date()),courses:JSON.parse(JSON.stringify(R.courses)),teachers:(R.mt||[]).map(t=>({id:t.id,code:t.code,name:t.name||'',work:t.work!==false}))});
+function syncT(){R.mt=R.mt||[];
+  R.terms.forEach(t=>{if(SNAP(t))return;const o=new Map(t.teachers.map(x=>[x.id,x]));t.teachers=R.mt.map(m=>{const p=o.get(m.id);return {id:m.id,code:m.code,name:m.name,work:m.work!==false,active:p?!!p.active:true,off:p?(p.off||[]):[]}})})}
+syncT();
+// only an administrator saves (before any admin has a password, everyone is an administrator)
+const isAdmin=()=>{if(!needLogin())return true;if(window.SSP_AUTH)return !!(SSP_AUTH.me&&SSP_AUTH.me.role==='admin');const u=(R.users||{})[ME];return !!(u&&u.hash&&u.role==='admin')};
+let dbSave=()=>{};
+const save=()=>{if(!isAdmin())return;dbSave()};
+const snap=()=>{undo=JSON.stringify(R)};
+const tl=t=>(t.sem==='ฤดูร้อน'?'ภาคฤดูร้อน':'ภาค '+t.sem)+'/'+t.year;
+const byTerm=(a,b)=>b.year-a.year||SEMS.indexOf(b.sem)-SEMS.indexOf(a.sem);
+const opt=(arr,v)=>arr.map(([k,l])=>`<option value="${esc(k)}"${String(k)===String(v)?' selected':''}>${esc(l)}</option>`).join('');
+const T=id=>D.teachers.find(t=>t.id===id),SEC=id=>D.sections.find(s=>s.id===id);
+const tcode=id=>T(id)?.code||id;
+// several teachers as combo boxes: one select per person + an empty one to add
+const tmulti=(attr,ids,blank)=>{ids=ids||[];const o=v=>D.teachers.filter(t=>t.work!==false||t.id===v).map(t=>`<option value="${esc(t.id)}"${t.id===v?' selected':''}>${esc(t.code)}</option>`).join('');
+  return `<span class="tm">${ids.map((id,i)=>`<select class="w4" ${attr} data-i="${i}" aria-label="ผู้สอนคนที่ ${i+1}"><option value="">ลบ</option>${o(id)}</select>`).join('')}<select class="w4 add" ${attr} data-i="${ids.length}" aria-label="เพิ่มผู้สอน"><option value="">${ids.length?'+':(blank||'+')}</option>${o('')}</select></span>`};
+const tset=(arr,el)=>{arr=(arr||[]).slice();const i=+el.dataset.i;if(el.value)arr[i]=el.value;else arr.splice(i,1);return [...new Set(arr.filter(Boolean))]};
+const codes=v=>{const bad=[],ids=String(v).split(/[\s,\/]+/).filter(Boolean).map(c=>{const t=D.teachers.find(x=>x.code.toUpperCase()===c.toUpperCase());if(!t)bad.push(c);return t&&t.id}).filter(Boolean);if(bad.length)toast('ไม่พบรหัส '+bad.join(', '));return [...new Set(ids)]};
+const pd=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+/* dates are stored as yyyy-mm-dd but shown and typed as dd/mm/yyyy (e.g. 14/12/2026); pDmy returns null for a wrong or impossible date */
+const dmy=s=>{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s||'');return m?m[3]+'/'+m[2]+'/'+m[1]:(s||'')};
+const pDmy=s=>{const m=/^\s*(\d{1,2})\/(\d{1,2})\/(\d{4})\s*$/.exec(s||'');if(!m)return null;const d=new Date(+m[3],+m[2]-1,+m[1]);return d.getFullYear()===+m[3]&&d.getMonth()===+m[2]-1&&d.getDate()===+m[1]?ymd(d):null};
+const BADD={};const DMYMSG='วันที่ต้องเป็นรูปแบบ วว/ดด/ปปปป เช่น 14/12/2026';
+const th=d=>d.getDate()+' '+MON[d.getMonth()]+' '+String(d.getFullYear()+543).slice(2);
+const dateOf=(w,day)=>{const d=pd(D.set.start);d.setDate(d.getDate()+(w-1)*7+(+day));return d};
+const can=t=>!!t.active&&t.work!==false;
+// Orientation: always taught by the course manager, and never counted as a teaching load or in the shuffle balance
+const isOri=n=>/orientation|ปฐมนิเทศ/i.test(n||'');
+// course managers of a course in a term (from its sections), and of one lecture slot (its section, else every section of the course)
+const cmgrs=(X,code)=>[...new Set((X||D).sections.filter(s=>s.course===code).map(s=>s.mgr).filter(Boolean))];
+const lmgr=(X,L,code)=>{const s=L.sid&&(X||D).sections.find(s=>s.id===L.sid);return s?(s.mgr?[s.mgr]:[]):cmgrs(X,code)};
+const mgrOf=s=>s.mgr||'';
+const leadOf=(tp,s)=>(tp.rooms||{})[s.room]||'';
+/* 'ผจก.' shown with the course manager's code: NK-ผจก. (managers of the course's sections, of that room when given; several joined by /) */
+const mgrTx=(code,room,X)=>{const L=[...new Set((X||D).sections.filter(s=>s.course===code&&(!room||s.room===room)).map(s=>s.mgr).filter(Boolean))].map(tcode);return (L.length?L.join('/')+'-':'')+'ผจก.'};
+function roomsOf(X,c){const m={};X.sections.filter(s=>s.course===c&&s.lab!==false).forEach(s=>{m[s.room]=(m[s.room]||0)+1});return Object.keys(m).sort((a,b)=>m[b]-m[a]||a.localeCompare(b))}
+function course(code){let c=R.courses.find(x=>x.code===code);if(!c&&code){c={id:uid(),code,name:'',topics:[]};R.courses.push(c);R.courses.sort((a,b)=>a.code.localeCompare(b.code))}return c}
+function TP(X){X=X||D;const out=[];for(const c of CS(X))c.topics.forEach((m,i)=>{if(m.kind==='lec')return;const p=(X.plan||{})[m.id];if(p&&+p.week>0)out.push({id:m.id,course:c.code,name:m.name,ori:isOri(m.name),med:!!c.med,real:m.real!==false,ord:i,week:+p.week,lec:p.lec||'',rooms:p.rooms||{},at:p.at&&p.at.t0?p.at:null})});
+  return out.sort((a,b)=>a.course.localeCompare(b.course)||a.week-b.week||a.ord-b.ord)}
+const secName=s=>s.course+(s.sec?' sec '+s.sec:'')+' '+s.label;
+
+// usual lab times per slot: only a starting value when a section is added or its slot is chosen (then saved with the section)
+const DEF={M:['09:00','12:00'],A:['13:00','16:00'],E:['16:00','19:00']};
+const mins=s=>{const[h,m]=String(s||'').split(':').map(Number);return (h||0)*60+(m||0)};
+const hm=m=>String(Math.floor(m/60)).padStart(2,'0')+'.'+String(m%60).padStart(2,'0');
+const tOf=s=>[mins(s.t0),mins(s.t1)];   // lab times come from the section record only
+const slotOf=m=>m<12*60?'M':m<16*60?'A':'E';
+// who is lecturing when: key week|day → [{id,a,b,L}]
+// every lecture occurrence: a lecture topic in its week, at each lecture slot of its course (or at its own moved day/time)
+function lecOcc(X){X=X||D;const out=[];for(const c of CS(X))c.topics.forEach((m,i)=>{if(m.kind!=='lec')return;const p=(X.lplan||{})[m.id];if(!p||!(+p.week>0))return;
+    const slots=p.at&&p.at.t0?[{day:+p.at.day,t0:p.at.t0,t1:p.at.t1,room:'',label:'ย้ายเวลา'}]:(X.lectures||[]).filter(L=>L.course===c.code);
+    const ori=isOri(m.name);for(const L of slots)out.push({m,c,ord:i,week:+p.week,day:+L.day,a:mins(L.t0),b:mins(L.t1),L,ori,by:ori?lmgr(X,L,c.code):((p.by&&p.by.length?p.by:m.by)||[])})});return out}
+// รายวิชาคณะแพทย์ entered by hand (term.med): each row has its own date, time, room and teachers
+function medOcc(X){X=X||D;const st=pd(X.set.start);return (X.med||[]).filter(e=>e.course&&e.date&&e.t0&&e.t1).map(e=>{const d=pd(e.date),k=Math.round((d-st)/864e5);
+  return {e,d,week:Math.floor(k/7)+1,day:(d.getDay()+6)%7,a:mins(e.t0),b:mins(e.t1),by:e.by||[],kind:e.kind==='lab'?'ปฏิบัติการ':'บรรยาย'}})}
+// a teacher of a รายวิชาคณะแพทย์ row who, at that date and time, already lectures or supervises a lab of a course that is not รายวิชาคณะแพทย์
+function medClash(e){const out=[];if(!e||!e.date||!e.t0||!e.t1)return out;const a=mins(e.t0),b=mins(e.t1);
+  for(const id of e.by||[]){
+    for(const o of lecOcc()){if(!o.by.includes(id)||o.c.med)continue;const d=ymd(dateOf(o.week,o.day));if(d!==e.date)continue;
+      if(o.a<b&&a<o.b)out.push(tcode(id)+' สอนบรรยาย '+o.c.code+' '+o.m.name+' '+hm(o.a)+'–'+hm(o.b))}
+    for(const x of sessions()){if(x.tp.med||ymd(x.date)!==e.date||!(D.asg[x.key]||[]).includes(id))continue;
+      if(x.t[0]<b&&a<x.t[1])out.push(tcode(id)+' คุมแล็บ '+x.s.course+(x.s.sec?' sec '+x.s.sec:'')+' '+x.tp.name+' '+hm(x.t[0])+'–'+hm(x.t[1]))}}
+  return [...new Set(out)]}
+function lecMap(){const m={};for(const o of lecOcc()){
+  for(const id of o.by)(m[o.week+'|'+o.day]||(m[o.week+'|'+o.day]=[])).push({id,a:o.a,b:o.b,L:o.L})}return m}
+const lecOn=(LM,x,id)=>(LM[x.week+'|'+x.day]||[]).find(o=>o.id===id&&o.a<x.t[1]&&x.t[0]<o.b);
+function sessions(){
+  const out=[];
+  for(const tp of TP())for(const s of D.sections.filter(s=>s.course===tp.course&&s.lab!==false)){const at=tp.at,day=at?+at.day:+s.day,tt=at?[mins(at.t0),mins(at.t1)]:tOf(s),date=dateOf(+tp.week,day);
+    out.push({key:tp.id+'|'+s.id,tp,s,week:+tp.week,day,slot:at?slotOf(tt[0]):s.slot,t:tt,date,hol:D.set.holidays.includes(ymd(date)),need:tp.ori?1:Math.max(1,+s.staff||1)})}
+  // sections of the same course taught the same topic at the same day, time and room were timetabled together: one session,
+  // groups/students/staff summed; supervisors already given to the separate sections are combined into it
+  const by={},res=[];
+  for(const x of out){const k=x.tp.id+'|'+x.week+'|'+x.day+'|'+x.t[0]+'|'+x.t[1]+'|'+(x.s.room||'')+'|'+x.s.course;(by[k]||(by[k]=[])).push(x)}
+  for(const L of Object.values(by)){if(L.length===1){res.push(L[0]);continue}
+    L.sort((a,b)=>(+a.s.sec||0)-(+b.s.sec||0));const f=L[0],sum=k=>L.reduce((a,x)=>a+(+x.s[k]||0),0);
+    const s=Object.assign({},f.s,{sec:L.map(x=>x.s.sec).filter(v=>v!==''&&v!=null).join(', '),label:'',n:sum('n'),groups:sum('groups'),staff:sum('staff'),ids:L.map(x=>x.s.id)});
+    const ks=L.slice(1).map(x=>x.key);if(ks.some(k=>D.asg[k])){const A=[...(D.asg[f.key]||[])];ks.forEach(k=>(D.asg[k]||[]).forEach(id=>{if(id&&!A.includes(id))A.push(id)}));
+      D.asg[f.key]=A;if(ks.some(k=>D.lock[k]))D.lock[f.key]=true;ks.forEach(k=>{delete D.asg[k];delete D.lock[k]})}
+    res.push(Object.assign({},f,{s,need:f.tp.ori?1:L.reduce((a,x)=>a+x.need,0),merged:L.length}))}
+  return res.sort((a,b)=>a.week-b.week||a.day-b.day||SK.indexOf(a.slot)-SK.indexOf(b.slot)||secName(a.s).localeCompare(secName(b.s)));
+}
+// lab lead per session: the room's lead; if busy at that time, another lead of the same topic; sessions with fewer choices go first
+function leadPlan(S,busy,LM){busy=busy||{};LM=LM||lecMap();const L={},swap=[],none=[];
+  const ok=(id,x)=>{const t=T(id);return t&&can(t)&&!(t.off||[]).includes(x.week)&&!lecOn(LM,x,id)};
+  const Q=S.map(x=>{const p=leadOf(x.tp,x.s);return {x,p,c:p?[...new Set([p,...Object.values(x.tp.rooms||{})].filter(Boolean))].filter(id=>ok(id,x)):[]}}).filter(q=>q.c.length);
+  Q.sort((a,b)=>a.c.length-b.c.length);
+  for(const {x,p,c} of Q){const bk=x.week+'-'+x.day+'-'+x.slot,b=busy[bk]||(busy[bk]=new Set),id=c.find(i=>!b.has(i));
+    if(!id){none.push(x);continue}b.add(id);L[x.key]=id;if(id!==p)swap.push({x,from:p,to:id})}
+  return {L,swap,none}}
+const sesTxt=x=>`สัปดาห์ ${x.week} ${DAYS[x.day]} ${SL[x.slot].n} ${th(x.date)}: ${x.s.course} sec ${x.s.sec} ห้อง ${x.s.room} (${x.tp.name})`;
+function clashHtml(P,where){let h='';
+  if(P.none.length)h+=`<div class="warn"><b>ผู้ดูแล lab ไม่ว่างทุกคน ${P.none.length} ครั้ง</b> ${where} ระบบจะใช้ผู้จัดการรายวิชาของ section แทน<ul style="margin:6px 0 0;padding-left:20px">${P.none.map(x=>`<li>${esc(sesTxt(x))}, ผู้ดูแลห้อง ${esc(tcode(leadOf(x.tp,x.s)))} ติดห้องอื่นหรือสอน lecture เวลาเดียวกัน</li>`).join('')}</ul></div>`;
+  if(P.swap.length)h+=`<div class="warn" style="border-left-color:var(--gold)"><b>สลับผู้ดูแล lab อัตโนมัติ ${P.swap.length} ครั้ง</b> เพราะผู้ดูแลห้องติดห้องอื่นหรือสอน lecture เวลาเดียวกัน จึงใช้ผู้ดูแลอีกห้องของหัวข้อเดียวกันแทน<ul style="margin:6px 0 0;padding-left:20px">${P.swap.map(w=>`<li>${esc(sesTxt(w.x))}: ${esc(tcode(w.from))} → <b>${esc(tcode(w.to))}</b></li>`).join('')}</ul></div>`;
+  return h}
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+
+function solve(seed){
+  const R=rng(seed),act=D.teachers.filter(can),S=sessions(),trials=Math.max(1,Math.min(3000,+D.set.trials||400)),LM=lecMap();
+  let best=null,bestC=Infinity;
+  for(let k=0;k<trials;k++){
+    const tot={},sl={},tc={},ld={},busy={},asg={},rl={},nr={};
+    act.forEach(t=>{tot[t.id]=0;sl[t.id]={M:0,A:0,E:0};ld[t.id]=0;rl[t.id]=0;nr[t.id]=0});
+    /* mark = the person is taken at that time; count = it adds to the person's load. Fixed seats (locked groups, Orientation, lab heads)
+       are marked first so nobody is double booked, but counted only when the draw reaches that group in time order: counting a
+       head's whole term up front made the draw avoid them early on, and those leading a crowded last week (e.g. GI + KUB) ended short */
+    const mark=(x,id)=>{if(!(id in tot))return;const bk=x.week+'-'+x.day+'-'+x.slot;(busy[bk]||(busy[bk]=new Set)).add(id)};
+    const count=(x,id,lead)=>{if(!(id in tot)||x.tp.ori||x.tp.med)return;tot[id]++;(x.tp.real?rl:nr)[id]++;sl[id][x.slot]++;tc[x.tp.id+id]=(tc[x.tp.id+id]||0)+1;if(lead)ld[id]++};
+    const take=(x,id,lead)=>{mark(x,id);count(x,id,lead)};
+    for(const x of S)if(D.lock[x.key]&&D.asg[x.key]){asg[x.key]=D.asg[x.key].slice();asg[x.key].forEach(id=>{if(id)mark(x,id)})}
+    for(const x of S)if(x.tp.med&&!asg[x.key]){const a=(D.asg[x.key]||[]).slice();asg[x.key]=a;a.forEach(id=>{if(id)mark(x,id)})}
+    for(const x of S)if(x.tp.ori&&!asg[x.key]){const mg=x.s.mgr||'';asg[x.key]=[mg];if(mg)mark(x,mg)}
+    const LP=leadPlan(S.filter(x=>!asg[x.key]),busy,LM).L;
+    for(const x of S){if(asg[x.key]||!LP[x.key])continue;asg[x.key]=[LP[x.key]];mark(x,LP[x.key])}
+    for(const x of S){const pre=asg[x.key];if(pre)pre.forEach((id,i)=>{if(id)count(x,id,i===0)});
+      if(x.tp.med)continue;if(pre&&(D.lock[x.key]||pre.length>=x.need))continue;
+      const b=busy[x.week+'-'+x.day+'-'+x.slot]||new Set,free=act.filter(t=>!b.has(t.id)&&!(t.off||[]).includes(x.week)&&!lecOn(LM,x,t.id));
+      const mg=mgrOf(x.s),pool=mg?[mg]:[];
+      const cat=x.tp.real?rl:nr,sc=new Map(free.map(t=>[t.id,cat[t.id]*14+tot[t.id]*10+sl[t.id][x.slot]*4+(tc[x.tp.id+t.id]||0)*3+R()*6]));
+      const lp=free.filter(t=>pool.includes(t.id)).map(t=>[t.id,(tc[x.tp.id+t.id]||0)*10+tot[t.id]+R()*3]).sort((a,c)=>a[1]-c[1]);
+      const pick=pre?pre.slice():[],st=pick.length;if(!st&&lp.length)pick.push(lp[0][0]);
+      free.map(t=>t.id).filter(id=>!pick.includes(id)).sort((a,c)=>sc.get(a)-sc.get(c)).slice(0,x.need-pick.length).forEach(id=>pick.push(id));
+      pick.slice(st).forEach((id,j)=>take(x,id,st+j===0));while(pick.length<x.need)pick.push('');asg[x.key]=pick;
+    }
+    const v=Object.values(tot);if(!v.length)break;
+    const mean=v.reduce((a,c)=>a+c,0)/v.length;let c=(Math.max(...v)-Math.min(...v))*100+v.reduce((a,n)=>a+(n-mean)**2,0);
+    for(const s of SK){const q=Object.values(sl).map(o=>o[s]);c+=(Math.max(...q)-Math.min(...q))*12}
+    const lq=Object.values(ld);c+=(Math.max(...lq)-Math.min(...lq))*2;
+    // real labs and non-real labs are each balanced: spread of 2 or less, anything wider costs heavily
+    for(const o of [rl,nr]){const q=Object.values(o),d=Math.max(...q)-Math.min(...q);c+=d*60+Math.max(0,d-2)*1000}
+    if(c<bestC){bestC=c;best=asg}
+  }
+  if(best){repairBal(best,S,act,LM);rotateExtra(best,S,act,LM,R);slotBal(best,S,act,LM,R)}
+  D.asg=best||{};D.seed=seed;D.stale=false;save();
+}
+// after the shuffle: move non-lead supervisors between real and non-real labs until each kind differs by 2 or less per person,
+// pairing moves so everyone's total stays the same; never touches locked sessions, leads, off weeks, lecture clashes or double booking
+// after the shuffle: when the seats do not divide evenly some people get one more than the rest. The draw tends to give that
+// extra seat to the same people every time, so here a random set of people of the same size gets it instead: a non-head seat
+// moves from someone who has the extra to someone picked, only where the picked person is free (same rules as the draw).
+function rotateExtra(asg,S,act,LM,R){const ids=act.map(t=>t.id),tot={},bk=x=>x.week+'-'+x.day+'-'+x.slot,busy={};ids.forEach(id=>tot[id]=0);
+  for(const x of S){const a=asg[x.key]||[];a.forEach(id=>{if(id)(busy[bk(x)]||(busy[bk(x)]=new Set)).add(id)});if(x.tp.ori||x.tp.med)continue;a.forEach(id=>{if(id in tot)tot[id]++})}
+  const v=ids.map(id=>tot[id]),mx=Math.max(...v),mn=Math.min(...v);if(mx-mn!==1)return;
+  const hi=ids.filter(id=>tot[id]===mx),sh=ids.slice();for(let i=sh.length-1;i>0;i--){const j=Math.floor(R()*(i+1));[sh[i],sh[j]]=[sh[j],sh[i]]}
+  const want=new Set(sh.slice(0,hi.length)),give=hi.filter(id=>!want.has(id)),take=[...want].filter(id=>tot[id]===mn);
+  const T=id=>act.find(t=>t.id===id),ok=(id,x)=>{const t=T(id),a=asg[x.key]||[];return t&&!a.includes(id)&&!(busy[bk(x)]||new Set).has(id)&&!(t.off||[]).includes(x.week)&&!lecOn(LM,x,id)};
+  const G=S.filter(x=>!x.tp.ori&&!x.tp.med&&!D.lock[x.key]);
+  for(let n=0;n<Math.min(give.length,take.length);n++){const g=give[n],t=take[n];
+    const C=[];for(const x of G){const a=asg[x.key]||[];for(let i=1;i<a.length;i++)if(a[i]===g&&ok(t,x))C.push([x,i])}
+    if(!C.length)continue;const [x,i]=C[Math.floor(R()*C.length)];asg[x.key][i]=t;busy[bk(x)].delete(g);busy[bk(x)].add(t)}}
+// after the shuffle: even out เช้า/บ่าย/เย็น per person. Two supervisors in groups of different time slots trade places, so
+// everyone's total stays the same; a trade is kept only when the overall score (slot spread first, then the other balances)
+// does not get worse. Never touches heads (first seat), locked groups, Orientation, รายวิชาคณะแพทย์, off weeks, lectures or double booking.
+function slotBal(asg,S,act,LM,R){const ids=act.map(t=>t.id),st={},bk=x=>x.week+'-'+x.day+'-'+x.slot,busy={};
+  ids.forEach(id=>st[id]={tot:0,M:0,A:0,E:0,ld:0,r:0,n:0});
+  for(const x of S){const a=asg[x.key]||[];a.forEach(id=>{if(id)(busy[bk(x)]||(busy[bk(x)]=new Set)).add(id)});if(x.tp.ori||x.tp.med)continue;
+    a.forEach((id,i)=>{const o=st[id];if(!o)return;o.tot++;o[x.slot]++;if(i===0)o.ld++;o[x.tp.real?'r':'n']++})}
+  const sp=k=>{let mx=-1e9,mn=1e9;for(const id of ids){const v=st[id][k];if(v>mx)mx=v;if(v<mn)mn=v}return mx-mn};
+  const cost=()=>sp('M')+sp('A')+sp('E')+(sp('M')>1)*5+(sp('A')>1)*5+(sp('E')>1)*5+Math.max(0,sp('r')-2)*50+Math.max(0,sp('n')-2)*50;
+  const T=id=>act.find(t=>t.id===id),ok=(id,x)=>{const t=T(id),a=asg[x.key]||[];return t&&!a.includes(id)&&!(busy[bk(x)]||new Set).has(id)&&!(t.off||[]).includes(x.week)&&!lecOn(LM,x,id)};
+  const G=S.filter(x=>!x.tp.ori&&!x.tp.med&&!D.lock[x.key]&&(asg[x.key]||[]).length>1);if(G.length<2)return;
+  const put=(x,i,from,to)=>{const a=asg[x.key];a[i]=to;busy[bk(x)].delete(from);(busy[bk(x)]||(busy[bk(x)]=new Set)).add(to);const k=x.tp.real?'r':'n';
+    st[from].tot--;st[from][x.slot]--;st[from][k]--;st[to].tot++;st[to][x.slot]++;st[to][k]++};
+  let c=cost();
+  for(let it=0;it<30000&&c>0;it++){const x=G[Math.floor(R()*G.length)],y=G[Math.floor(R()*G.length)];if(x===y||x.slot===y.slot)continue;
+    const ax=asg[x.key],ay=asg[y.key],i=1+Math.floor(R()*(ax.length-1)),j=1+Math.floor(R()*(ay.length-1)),p=ax[i],q=ay[j];
+    if(!p||!q||p===q||!st[p]||!st[q]||!ok(q,x)||!ok(p,y))continue;
+    put(x,i,p,q);put(y,j,q,p);const c2=cost();if(c2<=c)c=c2;else{put(y,j,p,q);put(x,i,q,p)}}}
+function repairBal(asg,S,act,LM){const ids=act.map(t=>t.id),T={};ids.forEach(id=>T[id]={r:0,n:0,tot:0});const busy={},bk=x=>x.week+'-'+x.day+'-'+x.slot;
+  for(const x of S)(asg[x.key]||[]).forEach(id=>{if(!T[id])return;if(x.tp.ori||x.tp.med){(busy[bk(x)]||(busy[bk(x)]=new Set)).add(id);return}T[id].tot++;T[id][x.tp.real?'r':'n']++;(busy[bk(x)]||(busy[bk(x)]=new Set)).add(id)});
+  const ok=(id,x)=>{const t=act.find(t=>t.id===id);return t&&!(busy[bk(x)]||new Set).has(id)&&!(t.off||[]).includes(x.week)&&!lecOn(LM,x,id)};
+  const mv=(x,i,to)=>{const a=asg[x.key],fr=a[i],k=x.tp.real?'r':'n';busy[bk(x)].delete(fr);(busy[bk(x)]||(busy[bk(x)]=new Set)).add(to);a[i]=to;T[fr][k]--;T[fr].tot--;T[to][k]++;T[to].tot++};
+  const find=(real,from,to)=>{for(const x of S){if(x.tp.ori||x.tp.med||x.tp.real!==real||D.lock[x.key])continue;const a=asg[x.key]||[];const i=a.indexOf(from);if(i>0&&!a.includes(to)&&ok(to,x))return [x,i]}return null};
+  for(let it=0;it<400;it++){let moved=false;
+    for(const real of [false,true]){const k=real?'r':'n',srt=ids.slice().sort((p,q)=>T[q][k]-T[p][k]);const hi=srt[0],lo=srt[srt.length-1];if(T[hi][k]-T[lo][k]<=2)continue;
+      for(const a of srt.filter(id=>T[id][k]>T[lo][k]+2||id===hi))for(const b of srt.slice().reverse()){if(T[a][k]-T[b][k]<=2)break;
+        const m1=find(real,a,b);if(!m1)continue;mv(m1[0],m1[1],b);const m2=find(!real,b,a);if(m2){mv(m2[0],m2[1],a);moved=true;break}
+        if(T[b].tot<=T[a].tot+1){moved=true;break}mv(m1[0],m1[1],a)}
+      if(moved)break}
+    if(!moved)break}
+  // then even out the totals: move one supervisor from the busiest to the least busy person, only if both kinds stay within 2
+  const spr=k=>{const q=ids.map(id=>T[id][k]);return Math.max(...q)-Math.min(...q)},lim={r:Math.max(2,spr('r')),n:Math.max(2,spr('n'))};
+  for(let it=0;it<600;it++){const srt=ids.slice().sort((p,q)=>T[q].tot-T[p].tot);if(T[srt[0]].tot-T[srt[srt.length-1]].tot<=1)break;let moved=false;
+    for(const a of srt){for(const b of srt.slice().reverse()){if(T[a].tot-T[b].tot<=1)break;
+        for(const real of [true,false]){const m=find(real,a,b);if(!m)continue;mv(m[0],m[1],b);if(spr('r')<=lim.r&&spr('n')<=lim.n){moved=true;break}mv(m[0],m[1],a)}
+        if(moved)break}
+      if(moved)break}
+    if(!moved)break}}
+
+/* after an edit is saved, every term that is not locked and already has a draw is checked at once. Nothing is changed: supervisors who
+   no longer fit (not supervising, off that week, lecturing or teaching รายวิชาคณะแพทย์ at that time, double booked) and seats left
+   empty are listed in CHK, shown in red in menu 4 (the cards are red already) and announced in a toast. */
+let CHK=null;
+function checkTerm(){const S=sessions().filter(x=>!x.tp.med&&!x.tp.ori),LM=lecMap(),MO=medOcc(),bad=[],seen=[];let miss=0;
+  const over=(x,y)=>x!==y&&ymd(x.date)===ymd(y.date)&&x.t[0]<y.t[1]&&y.t[0]<x.t[1];
+  for(const x of S){const a=D.asg[x.key]||[],nd=Math.max(D.lock[x.key]?a.length:0,x.need);miss+=Math.max(0,nd-a.filter(Boolean).length);
+    a.forEach((id,i)=>{if(!id)return;const t=T(id);let w='';
+      if(!t||!can(t))w='ไม่คุมแล็บ';else if((t.off||[]).includes(x.week))w='ไม่ว่างสัปดาห์ที่ '+x.week;else if(lecOn(LM,x,id))w='สอนบรรยายเวลาเดียวกัน';
+      else if(MO.some(o=>ymd(o.d)===ymd(x.date)&&o.by.includes(id)&&o.a<x.t[1]&&x.t[0]<o.b))w='สอนรายวิชาคณะแพทย์เวลาเดียวกัน';
+      else if(a.indexOf(id)!==i)w='ชื่อซ้ำในกลุ่มเดียวกัน';else if(seen.some(q=>q.id===id&&over(q.x,x)))w='คุมแล็บอื่นเวลาเดียวกัน';
+      seen.push({x,id});if(w)bad.push({txt:sesTxt(x),code:tcode(id),w})})}
+  return {bad,miss}}
+function checkAll(u){if(!isAdmin())return;const rep=[],o=D;
+  try{for(const X of R.terms){if(X.locked||!Object.keys(X.asg||{}).length)continue;D=X;const r=checkTerm();if(r.bad.length||r.miss)rep.push({id:X.id,name:tl(X),...r})}}finally{D=o}
+  CHK=rep.length?{rep}:null;render();
+  if(rep.length)toast('ผู้คุม lab ไม่เป็นไปตามข้อกำหนด '+rep.map(r=>r.name+': '+r.bad.length+' ช่อง'+(r.miss?' ขาด '+r.miss+' ช่อง':'')).join(' · ')+' แสดงสีแดงที่ข้อ 4 ผู้คุม lab',u)}
+function chkHtml(){const r=CHK&&CHK.rep.find(q=>q.id===D.id);if(!r)return '';
+  return `<div class="warn"><b style="color:var(--red)">ผู้คุม lab ไม่เป็นไปตามข้อกำหนดหลังแก้ไขข้อมูล ${r.bad.length} ช่อง${r.miss?', ช่องขาด '+r.miss+' ช่อง':''}</b> ระบบไม่ได้เปลี่ยนให้ แก้เองที่การ์ดสีแดงด้านล่าง หรือกด <b>สุ่มใหม่</b>
+    <button type="button" class="tag" data-act="chk-x" style="margin-left:8px">ปิด</button>
+    ${r.bad.length?`<ul style="margin:6px 0 0;padding-left:20px;color:var(--red)">${r.bad.map(b=>`<li>${esc(b.txt)}: <b>${esc(b.code)}</b> ${esc(b.w)}</li>`).join('')}</ul>`:''}</div>`}
+
+function counts(S){  const c={},busy={};D.teachers.forEach(t=>c[t.id]={n:0,M:0,A:0,E:0,lead:0,tp:{},r:0,nr:0});
+  let need=0,miss=0;
+  for(const x of S){if(x.tp.ori||x.tp.med)continue;const a=D.asg[x.key]||[],nd=Math.max(D.lock[x.key]?a.length:0,x.need);need+=nd;miss+=nd-a.filter(Boolean).length;
+    a.forEach((id,i)=>{if(!id||!c[id])return;const o=c[id];o.n++;o[x.slot]++;if(x.tp.real)o.r++;else o.nr++;if(i===0)o.lead++;o.tp[x.tp.id]=(o.tp[x.tp.id]||0)+1;
+      const bk=x.week+'-'+x.day+'-'+x.slot;(busy[bk]||(busy[bk]={}))[id]=(busy[bk][id]||0)+1})}
+  return {c,busy,need,miss};
+}
+
+// lecture hours a teacher teaches: topic hours × each distinct time the topic is taught (sections sharing a time count once)
+function lecHours(id,cf){let h=0;const O=lecOcc().filter(o=>!o.ori&&!o.c.med&&o.by.includes(id)&&(!cf||cf(o.L.course)));
+  for(const G of sameSlot(O,o=>o.m.id+'|'+o.day+'|'+o.a+'|'+o.b+'|'+(o.L.room||'')))h+=+G[0].m.hrs||((G[0].b-G[0].a)/60);return Math.round(h*10)/10}
+// teaching hours of each teacher in this term, by course: lectures (same rule as lecHours: no Orientation,
+// one count per topic/day/time/room) plus รายวิชาคณะแพทย์ rows; courses ticked รายวิชาคณะแพทย์ (or entered in menu 5) are kept apart
+function hoursTable(){const O=lecOcc().filter(o=>!o.ori&&!o.c.med),hr=g=>+g[0].m.hrs||((g[0].b-g[0].a)/60),H={},N={};
+  const add=(id,k,h)=>{(H[id]||(H[id]={}))[k]=(H[id][k]||0)+h;(N[id]||(N[id]={}))[k]=(N[id][k]||0)+1};
+  for(const t of D.teachers)for(const g of sameSlot(O.filter(o=>o.by.includes(t.id)),o=>o.m.id+'|'+o.day+'|'+o.a+'|'+o.b+'|'+(o.L.room||'')))add(t.id,g[0].c.code,hr(g));
+  const MO=medOcc();for(const o of MO)if(o.e.kind!=='lab')for(const id of o.by)add(id,o.e.course,(o.b-o.a)/60);
+  const isMed=k=>MO.some(o=>o.e.course===k)||!!(CS().find(c=>c.code===k)||{}).med,all=[...new Set(Object.values(H).flatMap(Object.keys))].sort();
+  return {H,N,cols:D.teachers.filter(t=>H[t.id]),gen:all.filter(k=>!isMed(k)),med:all.filter(isMed)}}
+function sumData(S){S=(S||sessions()).filter(x=>!x.tp.ori&&!x.tp.med);
+  const TS=TP().filter(p=>!p.ori&&!p.med),cs=[...new Set(D.sections.filter(s=>s.lab!==false).map(s=>s.course))].sort();
+  const sig=c=>TS.filter(p=>p.course===c).map(p=>p.name).sort().join('|'),G=[];
+  const isB=c=>{const m=CS().find(x=>x.code===c);return !!(m&&m.basic)};
+  for(const c of cs){if(!TS.some(p=>p.course===c))continue;const g=G.find(g=>sig(g.cs[0])===sig(c)&&isB(g.cs[0])===isB(c));g?g.cs.push(c):G.push({cs:[c]})}
+  for(const g of G)g.basic=g.cs.some(isB);
+  for(const g of G)g.names=[...new Set(TS.filter(p=>g.cs.includes(p.course)).sort((a,b)=>a.week-b.week||a.ord-b.ord).map(p=>p.name))];
+  const MOs=medOcc()/* every row typed in menu 5 counts, also on a holiday (menu 5 warns about it) */,cols=D.teachers.filter(t=>can(t)||S.some(x=>(D.asg[x.key]||[]).includes(t.id))||MOs.some(o=>o.by.includes(t.id)));
+  const n=(f,id)=>S.filter(x=>f(x)&&(D.asg[x.key]||[]).includes(id)).length;
+  const gname=g=>g.cs.map(c=>{const m=CS().find(x=>x.code===c);return c+(m&&m.name?' '+m.name:'')}).join(', ');
+  G.sort((a,b)=>(b.basic-a.basic));
+  /* รายวิชาคณะแพทย์ from menu 5: ML = lab rows (supervision), MC = their courses, mn = count of lab rows a teacher is in, mh = hours (kind lab or lec) */
+  const ML=MOs.filter(o=>o.e.kind==='lab'),MC=[...new Set(ML.map(o=>o.e.course))].sort(),mn=(f,id)=>ML.filter(o=>f(o)&&o.by.includes(id)).length,
+    mh=(kind,id)=>Math.round(MOs.filter(o=>(o.e.kind==='lab')===(kind==='lab')&&o.by.includes(id)).reduce((a,o)=>a+(o.b-o.a),0)/6)/10;
+  return {S,G,cols,n,gname,isB,ML,MC,mn,mh}}
+function datesHTML(noMed){// noMed: leave out รายวิชาคณะแพทย์ (summary page); one row per date + time + type: sections taught together are summed (groups, students, supervisors)
+   const G={},T={};CS().forEach(c=>c.topics.forEach(m=>T[m.id]={c,m}));
+   const get=(kind,week,day,a,b)=>{const k=week+'|'+day+'|'+a+'|'+b+'|'+kind;return G[k]||(G[k]={kind,week,day,a,b,d:dateOf(week,day),cs:new Set(),tps:new Set(),secs:{},rooms:new Set(),grp:0,n:0,need:0,staff:new Set(),by:new Set(),seen:new Set()})};
+   const addSec=(g,s)=>{if(!s||g.seen.has(s.id))return false;g.seen.add(s.id);(g.secs[s.course]||(g.secs[s.course]=[])).push(s.sec);return true};
+   for(const x of sessions()){if(noMed&&x.tp.med)continue;const g=get('lab',x.week,x.day,x.t[0],x.t[1]);g.hol=x.hol;g.cs.add(x.s.course);g.tps.add(x.tp.name);if(x.s.room)g.rooms.add(x.s.room);
+     if(addSec(g,x.s)){g.grp+=+x.s.groups||0;g.n+=+x.s.n||0}g.need+=x.need;(D.asg[x.key]||[]).filter(Boolean).forEach(id=>g.staff.add(id))}
+   for(const o of lecOcc()){if(noMed&&o.c.med)continue;const g=get('lec',o.week,o.day,o.a,o.b);g.hol=D.set.holidays.includes(ymd(g.d));g.cs.add(o.c.code);g.tps.add(o.m.name);if(o.L.room)g.rooms.add(o.L.room);
+     const s=D.sections.find(s=>s.id===o.L.sid);if(addSec(g,s))g.n+=+s.n||0;o.by.forEach(id=>g.by.add(id))}
+   const rows=Object.values(G).sort((p,q)=>p.d-q.d||p.a-q.a||(p.kind==='lec'?-1:1));
+   const sx=g=>Object.entries(g.secs).map(([c,L])=>esc(c)+' sec '+L.sort((a,b)=>(+a||0)-(+b||0)).join(', ')).join('<br>')||'-';
+   let q='<thead><tr><th>วันที่</th><th>เวลา</th><th>ประเภท</th><th>หัวข้อ</th><th>section</th><th>ห้อง</th><th class="r">นิสิต</th><th class="r">กลุ่ม</th><th class="r">ผู้คุม lab</th><th>รายชื่อ</th></tr></thead><tbody>',wk=0,tg=0,ts=0;
+   const foot=()=>wk&&(tg||ts)?`<tr class="sum"><td colspan="7">รวมสัปดาห์ ${wk}</td><td class="r">${tg}</td><td class="r">${ts}</td><td></td></tr>`:'';
+   for(const r of rows){if(r.week!==wk){q+=foot();wk=r.week;tg=0;ts=0;q+=`<tr class="gp"><td colspan="10">สัปดาห์ ${wk} <span style="font-weight:400;color:var(--mute)">${th(dateOf(wk,0))} – ${th(dateOf(wk,4))}</span></td></tr>`}
+     const lab=r.kind==='lab';if(lab){tg+=r.grp;ts+=r.staff.size}
+     q+=`<tr${r.hol?' style="color:var(--red)"':''}><td style="white-space:nowrap"><b>${DS[r.day]}</b> ${th(r.d)}${r.hol?' (วันหยุด)':''}</td><td style="white-space:nowrap">${hm(r.a)}–${hm(r.b)}</td>
+       <td>${lab?'แล็บ':'บรรยาย'}</td><td>${[...r.tps].map(esc).join('<br>')}</td><td style="white-space:nowrap">${sx(r)}</td><td>${[...r.rooms].map(esc).join(', ')}</td>
+       <td class="r">${r.n||'-'}</td><td class="r">${lab?r.grp:'-'}</td><td class="r">${lab?`<b>${r.staff.size}</b>${r.staff.size<r.need?`<span style="color:var(--red)">/${r.need}</span>`:''}`:'-'}</td>
+       <td style="font-size:13px;color:var(--mute)">${lab?[...r.staff].map(tcode).join(', '):'ผู้สอน '+([...r.by].map(tcode).join(', ')||'-')}</td></tr>`}
+   q+=foot();
+   return q+(rows.length?'':'<tr><td colspan="10" class="hint">ยังไม่มีหัวข้อที่กำหนดสัปดาห์</td></tr>')+'</tbody>'}
+// menu 5 รายวิชาคณะแพทย์: rows added like sections (modal), only courses ticked รายวิชาคณะแพทย์; shown in the timetable too
+function renderMed(){const SS=sessions(),LO=lecOcc(),mc=CS().filter(c=>c.med),
+    /* who and which rooms are taken at a row's date and time: lectures and lab groups of the other courses, and the other รายวิชาคณะแพทย์ rows */
+    busyAt=e=>{if(!e.date||!e.t0||!e.t1)return null;const a=mins(e.t0),b=mins(e.t1),ov=(p,q)=>p<b&&a<q,T=new Set(),Rm=new Set();
+      {for(const o of LO){if(o.c.med||ymd(dateOf(o.week,o.day))!==e.date||!ov(o.a,o.b))continue;o.by.forEach(id=>T.add(id));if(o.L.room)Rm.add(o.L.room)}
+        for(const x of SS){if(x.tp.med||ymd(x.date)!==e.date||!ov(x.t[0],x.t[1]))continue;(D.asg[x.key]||[]).forEach(id=>{if(id)T.add(id)});if(x.s.room)Rm.add(x.s.room)}}
+      const O={};for(const g of D.med||[]){if(g===e||g.date!==e.date||!g.t0||!g.t1||!ov(mins(g.t0),mins(g.t1)))continue;(g.by||[]).forEach(id=>{T.add(id);O[id]=g});if(g.room){Rm.add(g.room);O['r:'+g.room]=g}}
+      return {T,Rm,O}},
+    /* teacher choices: free at that time and not already picked in another box of the same row; the current pick stays listed */
+    tSel=(a,e,B)=>{const ids=e.by||[],o=(i,v)=>D.teachers.filter(t=>t.id===v||(t.work!==false&&!ids.some((w,j)=>j!==i&&w===t.id)&&!(B&&B.T.has(t.id)))).map(t=>`<option value="${esc(t.id)}"${t.id===v?' selected':''}>${esc(t.code)}</option>`).join('');
+      return `<span class="tm">${ids.map((id,i)=>`<select class="w4" ${a} data-f="by" data-i="${i}" aria-label="ผู้สอนคนที่ ${i+1}"><option value="">ลบ</option>${o(i,id)}</select>`).join('')}<select class="w4 add" ${a} data-f="by" data-i="${ids.length}" aria-label="เพิ่มผู้สอน"><option value="">${ids.length?'+':'-'}</option>${o(ids.length,'')}</select></span>`},
+    /* room choices: rooms of that type not in use at that time; the current pick stays listed */
+    rSel=(a,e,B)=>{const type=e.kind==='lab'?'lab':'lec',v=e.room||'',L=R.rooms.filter(r=>r.type===type&&(r.code===v||!(B&&B.Rm.has(r.code)))).sort((p,q)=>p.code.localeCompare(q.code));
+      return `<select class="w6" ${a} data-f="room"><option value="">-</option>${v&&!L.some(r=>r.code===v)?`<option selected>${esc(v)}</option>`:''}${L.map(r=>`<option value="${esc(r.code)}"${r.code===v?' selected':''}>${esc(r.code)}${r.cap?' ('+esc(r.cap)+')':''}</option>`).join('')}</select>`},L=(D.med||[]).slice().sort((p,q)=>(p.date||'9').localeCompare(q.date||'9')||(p.t0||'').localeCompare(q.t0||''));
+    const copt=v=>opt([['','-'],...(v&&!mc.some(c=>c.code===v)?[[v,v]]:[]),...mc.map(c=>[c.code,c.code+(c.name?' '+c.name:'')])],v);
+    let h=`<thead><tr><th>วิชา</th><th>ประเภท</th><th>หัวข้อ</th><th>วันที่</th><th>เริ่ม</th><th>ถึง</th><th>ห้อง</th><th>ผู้สอน</th><th>ชนเวลา</th><th></th></tr></thead><tbody>`;
+    for(const e of L){const a=`data-c="med" data-id="${esc(e.id)}"`,B=busyAt(e),cl=medClash(e);
+      if(B){for(const id of e.by||[])if(B.O[id]){const g=B.O[id];cl.push(tcode(id)+' สอนรายวิชาคณะแพทย์ '+g.course+' '+(g.topic||'')+' '+g.t0+'–'+g.t1)}
+        if(e.room&&B.Rm.has(e.room))cl.push('ห้อง '+e.room+' มีการใช้เวลาเดียวกัน')}
+      const we=e.date&&(pd(e.date).getDay()+6)%7>4;const ho=e.date&&D.set.holidays.includes(e.date);
+      h+=`<tr><td><select class="w9" ${a} data-f="course" aria-label="วิชา">${copt(e.course||'')}</select></td>
+      <td><select class="w6" ${a} data-f="kind" aria-label="ประเภท">${opt([['lec','บรรยาย'],['lab','ปฏิบัติการ']],e.kind||'lec')}</select></td>
+      <td><input ${a} data-f="topic" value="${esc(e.topic||'')}" style="min-width:10em" aria-label="หัวข้อ"></td>
+      <td><input ${a} data-f="date" value="${esc(dmy(e.date||''))}" placeholder="วว/ดด/ปปปป" inputmode="numeric" style="width:9em" aria-label="วันที่"></td>
+      <td><input type="time" step="1800" ${a} data-f="t0" value="${esc(e.t0||'')}" style="width:7.5em" aria-label="เริ่ม"></td>
+      <td><input type="time" step="1800" ${a} data-f="t1" value="${esc(e.t1||'')}" style="width:7.5em" aria-label="ถึง"></td>
+      <td>${rSel(a,e,B)}</td>
+      <td>${tSel(a,e,B)}</td>
+      <td class="medwarn">${cl.length?'<b style="color:var(--red)">ชนเวลา: '+cl.map(esc).join('<br>')+'</b>':''}${we?'<span style="color:var(--red)">วันเสาร์–อาทิตย์ ไม่แสดงในตารางสอน</span>':''}${ho?'<div style="color:var(--red)">ตรงวันหยุด '+dmy(e.date)+'</div>':''}</td>
+      <td style="white-space:nowrap"><button class="del" data-act="del-med" data-id="${esc(e.id)}">ลบ</button></td></tr>`}
+    if(!L.length)h+=`<tr><td colspan="10" class="hint">ยังไม่มีรายวิชาคณะแพทย์ในปีภาคนี้</td></tr>`;
+    const hrs={};medOcc().forEach(o=>o.by.forEach(id=>hrs[id]=(hrs[id]||0)+(o.b-o.a)/60));
+    const hs=D.teachers.filter(t=>hrs[t.id]).map(t=>t.code+' '+Math.round(hrs[t.id]*10)/10+' ชม.').join(', ');
+  document.getElementById('t-med').innerHTML=h+'</tbody>';document.getElementById('med-hrs').textContent=hs?'ชั่วโมงสอนต่อคน: '+hs:'';}
+function renderSummary(S0,c){const {S,G,cols,n,gname,isB,MC,mn,mh}=sumData(S0);
+  const head=k=>`<thead><tr><th>${k}</th>${cols.map(t=>`<th title="${esc(t.name)}">${esc(t.code)}</th>`).join('')}</tr></thead>`;
+  const row=(lab,vals,cls)=>{const mx=Math.max(...vals),mn=Math.min(...vals);return `<tr${cls?` class="${cls}"`:''}><td class="k">${lab}</td>${vals.map(v=>`<td class="${v?'':'z'}">${v||'–'}</td>`).join('')}</tr>`};
+  const SN={M:'ช',A:'บ',E:'ย'};
+  // overall
+  let h=head('');
+  h+='<tbody>';const wkOf=g=>{const v=g.cs.map(c=>(CS().find(x=>x.code===c)||{}).wk).filter(v=>v!==''&&v!=null);return v.length?' <span style="color:var(--mute);font-weight:400">('+[...new Set(v)].join('/')+' ชม./สัปดาห์)</span>':''};
+  for(const [b,lab] of [[true,'วิชาพื้นฐาน'],[false,'วิชาอื่น']]){const GG=G.filter(g=>g.basic===b);if(!GG.length)continue;
+    h+=`<tr class="gp"><td colspan="${cols.length+1}">${lab}</td></tr>`+GG.map(g=>row(esc(gname(g))+wkOf(g),cols.map(t=>n(x=>g.cs.includes(x.s.course),t.id)))).join('');
+    h+=row('<b>รวม'+lab+' (ครั้ง)</b>',cols.map(t=>n(x=>isB(x.s.course)===b,t.id)),'sub')}
+  if(MC.length){h+=`<tr class="gp"><td colspan="${cols.length+1}">รายวิชาคณะแพทย์</td></tr>`+MC.map(k=>row(esc(k)+' <span style="color:var(--mute);font-weight:400">'+esc((CS().find(x=>x.code===k)||{}).name||'')+'</span>',cols.map(t=>mn(o=>o.e.course===k,t.id)))).join('');
+    h+=row('<b>รวมรายวิชาคณะแพทย์ (ครั้ง)</b>',cols.map(t=>mn(()=>true,t.id)),'sub')}
+  h+=`<tr class="gp"><td colspan="${cols.length+1}">ทุกวิชา</td></tr>`;
+  for(const k of SK)h+=row(SL[k].n+' ('+SN[k]+')',cols.map(t=>n(x=>x.slot===k,t.id)),k==='M'?'sum':'');
+  h+=row('หัวหน้าแล็บ',cols.map(t=>S.filter(x=>(D.asg[x.key]||[])[0]===t.id).length),'sub');
+  h+=row('lab ทำจริง',cols.map(t=>n(x=>x.tp.real,t.id)),'sub')+row('ไม่ใช่ lab จริง',cols.map(t=>n(x=>!x.tp.real,t.id)),'sub');
+  const tot=cols.map(t=>n(()=>true,t.id)+mn(()=>true,t.id));const labH=cols.map(t=>Math.round((S.filter(x=>(D.asg[x.key]||[]).includes(t.id)).reduce((a,x)=>a+(x.t[1]-x.t[0]),0)/60+mh('lab',t.id))*10)/10),lecH=cols.map(t=>Math.round((lecHours(t.id)+mh('lec',t.id))*10)/10);
+  h+=row('<b>รวม (ครั้ง)</b>',tot,'sum')+row('ชั่วโมงคุมแล็บ',labH,'sub')+row('ชั่วโมงสอนบรรยาย',lecH,'sub')+row('<b>รวมชั่วโมง</b>',labH.map((v,i)=>Math.round((v+lecH[i])*10)/10),'sum');
+  const hB=b=>cols.map(t=>Math.round((S.filter(x=>isB(x.s.course)===b&&(D.asg[x.key]||[]).includes(t.id)).reduce((a,x)=>a+(x.t[1]-x.t[0]),0)/60+lecHours(t.id,c=>isB(c)===b))*10)/10);
+  const nW=Math.max(1,...S.map(x=>x.week));
+  h+=row('ชั่วโมง วิชาพื้นฐาน',hB(true),'sub')+row('ชั่วโมง วิชาอื่น',hB(false),'sub')+(MC.length||cols.some(t=>mh('lec',t.id))?row('ชั่วโมง รายวิชาคณะแพทย์',cols.map(t=>Math.round((mh('lab',t.id)+mh('lec',t.id))*10)/10),'sub'):'')+row('ชม./สัปดาห์ เฉลี่ย ('+nW+' สัปดาห์)',labH.map((v,i)=>Math.round((v+lecH[i])/nW*10)/10),'sub')+'</tbody>';
+  document.getElementById('sum-all').innerHTML=h;
+  {const {H,N,cols,gen,med}=hoursTable(),r1=v=>Math.round(v*10)/10,cn=k=>(CS().find(x=>x.code===k)||{}).name||'';
+   const hv=(id,ks)=>r1(ks.reduce((a,k)=>a+((H[id]||{})[k]||0),0)),nv=(id,ks)=>ks.reduce((a,k)=>a+((N[id]||{})[k]||0),0);
+   const tr=(lab,vals,cls)=>`<tr${cls?` class="${cls}"`:''}><td class="k">${lab}</td>${vals.map(v=>`<td class="${v?'':'z'}">${v||'–'}</td>`).join('')}<td class="hi">${r1(vals.reduce((a,v)=>a+v,0))||'–'}</td></tr>`;
+   const grp=(lab,ks)=>!ks.length?'':`<tr class="gp"><td colspan="${cols.length+2}">${lab}</td></tr>`
+     +ks.map(k=>tr(esc(k)+(cn(k)?' <span style="color:var(--mute);font-weight:400">'+esc(cn(k))+'</span>':''),cols.map(t=>hv(t.id,[k])))).join('')
+     +tr('<b>รวม'+lab+' (ชม.)</b>',cols.map(t=>hv(t.id,ks)),'sub')+tr('จำนวนครั้ง',cols.map(t=>nv(t.id,ks)),'sub');
+   let q=`<thead><tr><th>วิชา</th>${cols.map(t=>`<th title="${esc(t.name)}">${esc(t.code)}</th>`).join('')}<th>รวม</th></tr></thead><tbody>`+grp('บรรยาย',gen)+grp('รายวิชาคณะแพทย์',med);
+   q+=cols.length?tr('<b>รวมชั่วโมงทั้งหมด</b>',cols.map(t=>hv(t.id,[...gen,...med])),'sum'):'<tr><td class="hint">ยังไม่มีชั่วโมงบรรยายในปีภาคนี้</td></tr>';
+   document.getElementById('sum-lec').innerHTML=q+'</tbody>'}
+  document.getElementById('sum-dates').innerHTML=datesHTML(true);
+  // per course group, like the PDF's ตารางสรุปคุมแล็บ
+  const GH=G.map((g,gi)=>{const f=nm=>x=>g.cs.includes(x.s.course)&&x.tp.name===nm;
+    let a=head('หัวข้อ')+'<tbody>'+g.names.map(nm=>row(esc(nm),cols.map(t=>n(f(nm),t.id)))).join('')+row('<b>Total</b>',cols.map(t=>n(x=>g.cs.includes(x.s.course),t.id)),'sum')+'</tbody>';
+    let b=head('หัวข้อ / ช่วง')+'<tbody>';
+    for(const nm of g.names){b+=`<tr class="gp"><td colspan="${cols.length+1}">${esc(nm)}</td></tr>`;for(const k of SK)b+=row(SL[k].n+' ('+SN[k]+')',cols.map(t=>n(x=>f(nm)(x)&&x.slot===k,t.id)))}
+    b+=`<tr class="gp"><td colspan="${cols.length+1}">Total</td></tr>`;for(const k of SK)b+=row(SL[k].n+' ('+SN[k]+')',cols.map(t=>n(x=>g.cs.includes(x.s.course)&&x.slot===k,t.id)),k==='M'?'sum':'');
+    b+=row('<b>Total</b>',cols.map(t=>n(x=>g.cs.includes(x.s.course),t.id)),'sum')+'</tbody>';
+    return `<div class="sgrp"><h3>${gi+4}. วิชา ${esc(gname(g))}${g.basic?' <span class="pill" style="font-size:13px;font-weight:500;background:var(--goldp);color:var(--pu);border:1px solid var(--gold);padding:2px 8px;border-radius:99px">วิชาพื้นฐาน</span>':''}</h3><p class="hint">${(()=>{const v=g.cs.map(c=>(CS().find(x=>x.code===c)||{}).wk).filter(v=>v!==''&&v!=null);return v.length?[...new Set(v)].join('/')+' ชม./สัปดาห์, ':''})()}${g.cs.length>1?'รวม '+g.cs.length+' วิชาที่เรียนหัวข้อเดียวกัน ':''}${S.filter(x=>g.cs.includes(x.s.course)).length} ครั้งแล็บ</p>
+      <div class="sumgrid"><div><h3 style="font-size:16px">จำนวนครั้งต่อหัวข้อ</h3><div class="scroll"><table class="mx">${a}</table></div></div>
+      <div><h3 style="font-size:16px">แยกช่วงเวลา เช้า (ช) บ่าย (บ) เย็น (ย)</h3><div class="scroll"><table class="mx">${b}</table></div></div></div></div>`});
+  document.getElementById('sum-groups').innerHTML=GH.join('')||'<p class="hint">ยังไม่มีข้อมูลคุมแล็บ</p>';
+}
+function sumTSV(){const {S,G,cols,n,gname,MC,mn}=sumData(),L=[];const hd=k=>[k,...cols.map(t=>t.code)];
+  {const {H,cols,gen,med}=hoursTable(),r1=v=>Math.round(v*10)/10,hv=(id,ks)=>r1(ks.reduce((a,k)=>a+((H[id]||{})[k]||0),0));
+   const rw=(lab,ks)=>{const v=cols.map(t=>hv(t.id,ks));L.push([lab,...v,r1(v.reduce((a,b)=>a+b,0))])};
+   L.push(['ชั่วโมงบรรยายต่อคน'],['วิชา',...cols.map(t=>t.code),'รวม']);if(gen.length){L.push(['บรรยาย']);gen.forEach(k=>rw(k,[k]));rw('รวมบรรยาย (ชม.)',gen)}
+   if(med.length){L.push(['รายวิชาคณะแพทย์']);med.forEach(k=>rw(k,[k]));rw('รวมรายวิชาคณะแพทย์ (ชม.)',med)}rw('รวมชั่วโมงทั้งหมด',[...gen,...med]);L.push([])}
+  L.push(['รวมทุกวิชา'],hd(''));G.forEach(g=>L.push([gname(g),...cols.map(t=>n(x=>g.cs.includes(x.s.course),t.id))]));MC.forEach(k=>L.push([k+' (รายวิชาคณะแพทย์)',...cols.map(t=>mn(o=>o.e.course===k,t.id))]));
+  for(const k of SK)L.push([SL[k].n,...cols.map(t=>n(x=>x.slot===k,t.id))]);L.push(['รวม',...cols.map(t=>n(()=>true,t.id)+mn(()=>true,t.id))],[]);
+  for(const g of G){L.push(['วิชา '+gname(g)],hd('หัวข้อ'));for(const nm of g.names)L.push([nm,...cols.map(t=>n(x=>g.cs.includes(x.s.course)&&x.tp.name===nm,t.id))]);
+    L.push(['Total',...cols.map(t=>n(x=>g.cs.includes(x.s.course),t.id))],[])}
+  return L.map(r=>r.join('\t')).join('\n')}
+function renderRoster(){
+  const S=sessions().filter(x=>!x.tp.med)/* รายวิชาคณะแพทย์ are entered in menu 5, not shown or randomised here */,{c,busy,need,miss}=counts(S),act=D.teachers.filter(can);
+  renderShuf(S);
+  const lack=S.some(x=>!x.tp.med&&!D.asg[x.key]),rdone=!D.stale&&!lack&&S.some(x=>!x.tp.med&&D.asg[x.key]);
+  const LPn=leadPlan(S.filter(x=>!x.tp.med));LPn.swap=[];
+  document.getElementById('stale').innerHTML=chkHtml()+clashHtml(LPn,'แก้ได้ในข้อ 3 สรุปรายละเอียด')+((D.stale||lack)?'<div class="warn">ข้อมูลตั้งต้นมีการเปลี่ยนแปลงหลังสุ่มครั้งล่าสุด กด <b>สุ่มใหม่</b> เพื่อจัดใหม่ (ช่องที่แก้เองจะถูกล็อกไว้)</div>':'');
+  document.getElementById('trials').value=D.set.trials;
+  document.getElementById('seed').textContent='รหัสการสุ่ม '+D.seed;
+  const ns=act.map(t=>c[t.id].n),spread=ns.length?Math.max(...ns)-Math.min(...ns):0;
+  const conf=Object.values(busy).reduce((a,o)=>a+Object.values(o).filter(n=>n>1).length,0);
+  const live=S.length;
+  document.getElementById('figs').innerHTML=[[live,'ครั้งแล็บ (section × หัวข้อ)'],[need,'ตำแหน่งผู้คุมรวม'],[act.length?(need/act.length).toFixed(1):0,'เฉลี่ยครั้งต่อคน'],[spread,'มาก–น้อยสุดต่างกัน (ครั้ง)',spread>1],[miss+conf,'ช่องขาดหรือชนเวลา',miss+conf>0]]
+    .map(f=>`<div class="${f[2]?'bad':''}"><b class="num">${f[0]}</b><span>${f[1]}</span></div>`).join('');
+  /* lab rows of รายวิชาคณะแพทย์ from menu 5 are added to each bar (own colour), counted and timed as entered */
+  const ML=medOcc().filter(o=>o.e.kind==='lab'),mN=id=>ML.filter(o=>o.by.includes(id)).length,mH=id=>ML.filter(o=>o.by.includes(id)).reduce((a,o)=>a+(o.b-o.a)/60,0);
+  const mx=Math.max(1,...D.teachers.map(t=>c[t.id].n+mN(t.id)));
+  document.getElementById('bars').innerHTML=D.teachers.map(t=>{const o=c[t.id],m=mN(t.id);return `<div class="bar"><span class="k ${can(t)?'':'off'}">${esc(t.code)}<small>${esc(t.name)}</small></span><div class="trk">${SK.map(k=>`<i class="${k}" style="width:${o[k]/mx*100}%" title="${SL[k].n} ${o[k]}"></i>`).join('')}${m?`<i class="Md" style="width:${m/mx*100}%" title="คณะแพทย์ ${m}"></i>`:''}</div><span class="v"><b>${o.n+m}</b>${Math.round((o.n*HRS+mH(t.id))*10)/10} ชม.</span></div>`}).join('');
+  renderSummary(S,c);
+  const rg=k=>{const q=act.map(t=>c[t.id][k]);return [Math.min(...q),Math.max(...q)]},RR=rg('r'),RN=rg('nr'),cw=([a,b],l)=>(b-a>2?'<b style="color:var(--red)">':'')+l+' '+a+'–'+b+(b-a>2?' (ต่างกันเกิน 2)</b>':'');
+  document.getElementById('rsum').innerHTML=act.length?`ภาระต่อคน ${Math.min(...ns)}–${Math.max(...ns)} ครั้ง (${cw(RR,'lab ทำจริง')}, ${cw(RN,'ไม่ใช่ lab จริง')})${miss+conf?`, <b style="color:var(--red)">ช่องขาดหรือชนเวลา ${miss+conf}</b>`:', ไม่มีช่องขาดหรือชนเวลา'} · <a href="#summary">ดูสรุปที่ข้อ 6</a>`:'';
+  const LM=lecMap();
+  const opts=(sel,all)=>'<option value="">—</option>'+D.teachers.filter(t=>(all?t.work!==false:can(t))||t.id===sel).map(t=>`<option value="${esc(t.id)}"${t.id===sel?' selected':''}>${esc(t.code)}</option>`).join('');
+  const weeks=[...new Set(S.map(x=>x.week))],MOc=medOcc();
+  // choices for a supervisor slot: only teachers who may supervise, are not off that week, and at that date and time do not
+  // supervise another lab, lecture or teach รายวิชาคณะแพทย์; the one already chosen stays listed (its chip is red if it breaks a rule)
+  const byDate={};S.forEach(y=>{(byDate[ymd(y.date)]||(byDate[ymd(y.date)]=[])).push(y)});
+  const freeFor=(x,t)=>{if(!(x.tp.med?t.work!==false:can(t))||(t.off||[]).includes(x.week))return false;const dt=ymd(x.date);
+    if((byDate[dt]||[]).some(y=>y!==x&&y.t[0]<x.t[1]&&x.t[0]<y.t[1]&&(D.asg[y.key]||[]).includes(t.id)))return false;
+    return !lecOn(LM,x,t.id)&&!MOc.some(o=>ymd(o.d)===dt&&o.by.includes(t.id)&&o.a<x.t[1]&&x.t[0]<o.b)};
+  const optsX=(x,i,sel)=>{const a=D.asg[x.key]||[];return '<option value="">—</option>'+D.teachers.filter(t=>t.id===sel||(!a.some((v,j)=>j!==i&&v===t.id)&&freeFor(x,t))).map(t=>`<option value="${esc(t.id)}"${t.id===sel?' selected':''}>${esc(t.code)}</option>`).join('')};
+  document.getElementById('weeks').innerHTML=weeks.map(w=>{const L=S.filter(x=>x.week===w),tps=[...new Set(L.map(x=>x.tp))],d0=dateOf(w,0),d4=dateOf(w,4);
+    return `<div class="wk"><div class="wkh"><span class="num">สัปดาห์ ${w}</span><span class="hint" style="margin:0">${th(d0)} – ${th(d4)}</span></div>
+    ${(()=>{const q=lecOcc().filter(o=>o.week===w&&!o.c.med),M=[...new Set(q.map(o=>o.m))];return M.length?`<p class="wkt"><b>บรรยาย</b> ${M.map(m=>{const Q=q.filter(o=>o.m===m);return esc(Q[0].c.code+' '+m.name+' ('+(Q[0].by.map(tcode).join('/')||'-')+') '+[...new Set(Q.map(o=>DS[o.day]+' '+hm(o.a)+'–'+hm(o.b)+(D.set.holidays.includes(ymd(dateOf(w,o.day)))?' วันหยุด':'')))].join(', '))}).join('; ')}</p>`:''})()}
+    ${tps.map(p=>`<p class="wkt"><b>${esc(p.course)}: ${esc(p.name)}</b>, ผู้ดูแล lab ${roomsOf(D,p.course).map(r=>esc(r)+' '+(esc(tcode(leadOf(p,{room:r})))||esc(mgrTx(p.course,r)))).join(', ')}</p>`).join('')}
+    ${L.map(x=>{const a=D.asg[x.key]||[],bk=x.week+'-'+x.day+'-'+x.slot,who=a.filter(Boolean),why=[],badId=new Set();
+      // a lab group that breaks the rules is shown in red with the reasons (checked again on every change, also after editing by hand)
+      {if(!x.tp.med&&who.length<x.need)why.push('ผู้คุมไม่ครบ ('+who.length+'/'+x.need+')');if(new Set(who).size<who.length)why.push('มีชื่อซ้ำในกลุ่มเดียวกัน');
+        const dt=ymd(x.date);for(const id of new Set(who)){const t=T(id),c=tcode(id),n0=why.length;
+          if(!t||!can(t))why.push(c+' ไม่ได้อยู่ในรายชื่อคุมแล็บ');else if((t.off||[]).includes(x.week))why.push(c+' ไม่ว่างสัปดาห์ที่ '+x.week);
+          if(busy[bk]&&busy[bk][id]-(who.filter(v=>v===id).length-1)>1)why.push(c+' คุมแล็บอื่นเวลาเดียวกัน');if(lecOn(LM,x,id))why.push(c+' สอนบรรยายเวลาเดียวกัน');
+          if(MOc.some(o=>ymd(o.d)===dt&&o.by.includes(id)&&o.a<x.t[1]&&x.t[0]<o.b))why.push(c+' สอนรายวิชาคณะแพทย์เวลาเดียวกัน');if(why.length>n0)badId.add(id)}}
+      return `<div class="ses${x.hol?' hol':''}${why.length?' bad':''}"><div class="when"><b>${DS[x.day]} ${SL[x.slot].n}</b><span>${th(x.date)}</span><span>${hm(x.t[0])}–${hm(x.t[1])}</span>${x.hol?'<span class="hl">วันหยุด</span>':''}</div>
+      <div class="what"><div class="t">${esc(x.tp.name)}<small>${esc(secName(x.s))}</small>${x.tp.med?'<span class="lkb" style="margin-left:8px">รายวิชาคณะแพทย์ กรอกเอง</span>':''}</div><div class="m">${esc(x.s.room)}, ${x.s.n} คน, ${x.s.groups} กลุ่ม, ผู้คุม ${x.need} คน</div>
+      <div class="staff">${Array.from({length:Math.max(D.lock[x.key]?a.length:0,x.need)},(_,i)=>{const id=a[i]||'';const cf=id&&(badId.has(id)||busy[bk]&&busy[bk][id]>1||lecOn(LM,x,id));
+        return `<select class="chip${i===0?' lead':''}${id?'':' empty'}${cf?' conf':''}" data-asg="${esc(x.key)}" data-i="${i}" aria-label="${i===0?'หัวหน้าแล็บ':'ผู้คุม '+(i+1)}"${x.tp.med&&!rdone?' disabled title="กรอกได้หลังสุ่มผู้คุม lab เรียบร้อยแล้ว"':''}>${optsX(x,i,id)}</select>`}).join('')+(x.tp.med&&!rdone?'<span class="m">กรอกได้หลังสุ่มผู้คุม lab ของวิชาอื่นเรียบร้อยแล้ว</span>':'')+(D.lock[x.key]&&!x.tp.med?`<button class="tag" data-act="unlock" data-k="${esc(x.key)}" title="กดเพื่อให้สุ่มใหม่ได้">แก้เอง ล็อกไว้</button>`:'')}</div>${why.length?'<p class="why">ไม่เป็นไปตามข้อกำหนด: '+why.map(esc).join(', ')+'</p>':''}</div></div>`}).join('')}</div>`}).join('')||'<p class="hint">ยังไม่มีหัวข้อที่กำหนดสัปดาห์</p>';
+}
+
+/* summary of the last สุ่มใหม่: groups whose supervisors changed, per-teacher count before/after, and clashes with รายวิชาคณะแพทย์ now */
+function renderShuf(S){const el=document.getElementById('shuf');if(!SHUF||SHUF.id!==D.id){el.hidden=true;el.innerHTML='';return}
+  const L=S.filter(x=>!x.tp.ori)/* Orientation is not drawn and not counted, same as item 2 */,A=k=>(SHUF.before[k]||[]).filter(Boolean),B=k=>(SHUF.after[k]||[]).filter(Boolean);
+  /* only a different person or a different head counts as a change; the order of the other supervisors does not */const who=L.filter(x=>[...A(x.key)].sort().join()!==[...B(x.key)].sort().join()),lead=L.filter(x=>A(x.key)[0]!==B(x.key)[0]),ch=L.filter(x=>who.includes(x)||lead.includes(x)),lk=L.filter(x=>D.lock[x.key]).length;
+  const cnt=(M,id)=>L.filter(x=>(M[x.key]||[]).includes(id)).length,T=D.teachers.filter(t=>cnt(SHUF.before,t.id)||cnt(SHUF.after,t.id));
+  const mc=(D.med||[]).reduce((n,e)=>n+medClash(e).length,0),nm=ids=>ids.map(tcode).join(', ')||'-';
+  const mark=(ids,o)=>ids.map(id=>o.includes(id)?esc(tcode(id)):'<b>'+esc(tcode(id))+'</b>').join(', ')||'-';
+  el.hidden=false;el.innerHTML=`<div class="sh"><b>ผลการสุ่มใหม่ เทียบกับก่อนสุ่ม</b><button type="button" data-act="shuf-x">ปิด</button></div>
+  <p>${ch.length?`เปลี่ยน <b>${ch.length}</b> จาก ${L.length} กลุ่ม (เปลี่ยนตัวผู้คุม ${who.length} กลุ่ม, เปลี่ยนหัวหน้าแล็บ ${lead.length} กลุ่ม)`:'ไม่มีกลุ่มไหนเปลี่ยน'}${lk?`, กลุ่มที่แก้เองล็อกไว้ ${lk} กลุ่มไม่ถูกสุ่ม`:''}</p>
+  ${(D.med||[]).length?(mc?`<p class="dn"><b>ผู้สอนชนเวลากับรายวิชาคณะแพทย์ ${mc} รายการ</b> <a href="#med">ดูที่เมนู 5 รายวิชาคณะแพทย์</a></p>`:'<p class="up">ไม่มีผู้สอนชนเวลากับรายวิชาคณะแพทย์</p>'):''}
+  ${ch.length?`<div class="scroll"><table><thead><tr><th>อาจารย์</th>${T.map(t=>`<th class="r">${esc(t.code)}</th>`).join('')}</tr></thead><tbody>
+    <tr><td>ก่อนสุ่ม (ครั้ง)</td>${T.map(t=>`<td class="r">${cnt(SHUF.before,t.id)}</td>`).join('')}</tr>
+    <tr><td>หลังสุ่ม (ครั้ง)</td>${T.map(t=>`<td class="r">${cnt(SHUF.after,t.id)}</td>`).join('')}</tr>
+    <tr><td>ต่าง</td>${T.map(t=>{const d=cnt(SHUF.after,t.id)-cnt(SHUF.before,t.id);return `<td class="r ${d>0?'up':d<0?'dn':''}">${d>0?'+'+d:d||'–'}</td>`}).join('')}</tr></tbody></table></div>
+  <details><summary>กลุ่มที่เปลี่ยน (${ch.length})</summary><div class="scroll"><table><thead><tr><th>วันที่</th><th>เวลา</th><th>หัวข้อ</th><th>section</th><th>ก่อนสุ่ม</th><th>หลังสุ่ม (ตัวหนา = คนใหม่)</th></tr></thead><tbody>
+    ${ch.map(x=>`<tr><td style="white-space:nowrap">${DS[x.day]} ${th(x.date)}</td><td style="white-space:nowrap">${hm(x.t[0])}–${hm(x.t[1])}</td><td>${esc(x.tp.name)}</td><td>${esc(secName(x.s))}</td><td>${esc(nm(A(x.key)))}</td><td>${mark(B(x.key),A(x.key))}</td></tr>`).join('')}</tbody></table></div></details>`:''}`}
+function renderTeachers(){
+  const no=i=>`<td style="text-align:right;font-variant-numeric:tabular-nums">${i+1}</td>`;
+  document.getElementById('t-teachers').innerHTML='<thead><tr><th>ลำดับ</th><th>รหัส</th><th>ชื่อ-สกุล</th><th>สถานะ</th><th>ชื่อผู้ใช้</th><th>รหัสผ่าน</th><th>สิทธิ์</th><th></th></tr></thead><tbody>'+R.mt.map((t,i)=>{const u=(R.users||{})[t.id]||{},ua=`data-c="users" data-id="${esc(t.id)}"`;return `<tr>
+    ${no(i)}
+    <td><input class="w4" data-c="teachers" data-id="${esc(t.id)}" data-f="code" value="${esc(t.code)}"></td>
+    <td><input data-c="teachers" data-id="${esc(t.id)}" data-f="name" value="${esc(t.name)}" placeholder="ชื่อ-สกุล" style="min-width:14em"></td>
+    <td><select class="w9" data-c="teachers" data-id="${esc(t.id)}" data-f="work"${t.work===false?' style="color:var(--red)"':''}>${opt([['1','ทำงาน'],['0','ไม่ทำงาน']],t.work===false?'0':'1')}</select></td>
+    <td><input ${ua} data-f="user" value="${esc(u.user||'')}" autocomplete="off" aria-label="ชื่อผู้ใช้"></td>
+    <td><input type="password" ${ua} data-f="pw" value="" data-set="${u.hash?1:''}" autocomplete="new-password" placeholder="${u.hash?'เว้นว่าง = ใช้รหัสเดิม':'ตั้งรหัสผ่าน'}" aria-label="รหัสผ่าน"></td>
+    <td><select ${ua} data-f="role" aria-label="สิทธิ์">${opt([['teacher','อาจารย์ (ดูอย่างเดียว)'],['admin','ผู้ดูแลระบบ']],u.role||'teacher')}</select></td>
+    <td><button class="del" data-act="del-teacher" data-id="${esc(t.id)}">ลบ</button></td></tr>`}).join('')+'</tbody>';
+  const W=D.teachers.filter(t=>t.work!==false);
+  document.getElementById('t-lab').innerHTML='<thead><tr><th>ลำดับ</th><th>รหัส</th><th>ชื่อ-สกุล</th><th>คุมแล็บ</th><th></th></tr></thead><tbody>'+(W.map((t,i)=>`<tr>
+    ${no(i)}<td><b>${esc(t.code)}</b></td><td>${esc(t.name)}</td>
+    <td><input type="checkbox" data-c="teachers" data-id="${esc(t.id)}" data-f="active"${t.active?' checked':''} aria-label="คุมแล็บ ${esc(t.code)}"></td>
+    <td data-btnonly><input class="w9" data-c="teachers" data-id="${esc(t.id)}" data-f="off" value="${esc((t.off||[]).join(', '))}" placeholder="เช่น 6, 7" aria-label="สัปดาห์ที่ไม่ว่าง"${t.active?'':' disabled'}></td></tr>`).join('')||'<tr><td colspan="5">ไม่มีอาจารย์ที่สถานะทำงาน</td></tr>')+'</tbody>';
+  document.querySelectorAll('.lt').forEach(e=>e.textContent=tl(D));
+  const off=D.teachers.length-W.length;
+  document.getElementById('lab-note').textContent=off?`ไม่แสดงอาจารย์ที่สถานะไม่ทำงาน ${off} ท่าน`:'';
+}
+function renderTerms(){
+  const L=R.terms.slice().sort(byTerm);
+  const tsel=document.getElementById('term');if(tsel)tsel.innerHTML=L.map(t=>`<option value="${esc(t.id)}"${t.id===D.id?' selected':''}>${esc(tl(t))}</option>`).join('');
+  document.getElementById('t-terms').innerHTML='<thead><tr><th>ปีการศึกษา</th><th>ภาค</th><th>วันจันทร์สัปดาห์ที่ 1</th><th>วันหยุด (วว/ดด/ปปปป คั่นด้วยจุลภาค)</th><th>หมายเหตุ</th><th>ข้อมูล</th><th>สถานะ</th><th></th><th></th></tr></thead><tbody>'+L.map(t=>{const a=`data-c="terms" data-id="${esc(t.id)}"`;const dz=t.locked?' disabled title="ล็อกแล้ว แก้ได้เฉพาะวันหยุด"':'';return `<tr${t.locked?' class="locked hed"':''}>
+    <td><input type="number" class="w6" ${a}${dz} data-f="year" value="${esc(t.year)}"></td>
+    <td><select class="w6" ${a}${dz} data-f="sem">${opt(SEMS.map(s=>[s,s]),t.sem)}</select></td>
+    <td><input ${a}${dz} data-f="start" value="${esc(dmy(t.set.start))}" placeholder="วว/ดด/ปปปป" inputmode="numeric" style="width:9em"></td>
+    <td><input ${a} data-f="holidays" value="${esc(t.set.holidays.map(dmy).join(', '))}" placeholder="เช่น 28/07/2026, 29/07/2026" style="min-width:16em"></td>
+    <td><input ${a}${dz} data-f="note" value="${esc(t.note)}" style="min-width:8em"></td>
+    <td style="white-space:nowrap;color:var(--mute)">${t.teachers.filter(can).length} คุมแล็บ, ${t.sections.length} section, ${TP(t).length} หัวข้อ</td>
+    <td style="white-space:nowrap"><button type="button" class="lkbtn${t.locked?' unl':''}" data-tlock="${esc(t.id)}">${t.locked?'ปลดล็อก':'ล็อก'}</button></td>
+    <td><button data-act="open-term" data-id="${esc(t.id)}" style="white-space:nowrap">กำหนดตารางสอน</button></td>
+    <td><button class="del" data-act="del-term" data-id="${esc(t.id)}">ลบ</button></td></tr>`}).join('')+'</tbody>';
+}
+// step 3 per course, Lecture tab: lecture topics of the course with week, teachers and the moved time (was 3.1)
+function lecRows(c){const LS=D.lectures||(D.lectures=[]);D.lplan=D.lplan||{};const occ=lecOcc(),sl=LS.filter(L=>L.course===c.code);let h='';
+    const info='คาบบรรยาย: '+(sameSlot(sl,L=>L.day+L.t0+L.t1+L.room).map(G=>secsTxt(G)+' '+DS[G[0].day]+' '+hm(mins(G[0].t0))+'–'+hm(mins(G[0].t1))+' '+(G[0].room||'')).join(', ')||'ยังไม่มี เพิ่มในข้อ 2');
+    const M=c.topics.map((m,i)=>({m,i,p:D.lplan[m.id]||{}})).filter(o=>o.m.kind==='lec').sort((a,b)=>((+a.p.week||99)-(+b.p.week||99))||a.i-b.i);
+    for(const {m,p} of M){const a=`data-c="lplan" data-id="${esc(m.id)}"`,on=+p.week>0,O=occ.filter(o=>o.m===m);
+      h+=`<tr class="${on?'':'no'}"><td><input type="number" class="w4" min="1" max="20" ${a} data-f="week" value="${esc(p.week||'')}" placeholder="ไม่สอน" aria-label="สัปดาห์ ${esc(m.name)}"></td>
+      <td>${esc(m.name)}</td><td class="num" style="text-align:right">${esc(m.hrs??'')}</td>
+      <td>${isOri(m.name)?`<span class="lkb">ผู้จัดการรายวิชา</span>${esc(cmgrs(D,c.code).map(tcode).join(', '))||'<span style="color:var(--red)">ยังไม่กำหนด ใส่ที่ข้อ 2.1</span>'}`:tmulti(a+' data-f="by"',p.by&&p.by.length?p.by:m.by,'-')}</td>
+      <td style="white-space:nowrap"><select class="w9" ${a} data-f="atday" aria-label="วันเวลา ${esc(m.name)}">${opt([['','–'],...DAYS.map((d,i)=>[i,'ย้ายไป '+d])],p.at&&p.at.t0?p.at.day:'')}</select>${p.at&&p.at.t0?` <input type="time" step="1800" ${a} data-f="att0" value="${esc(p.at.t0)}" style="width:7.5em"> – <input type="time" step="1800" ${a} data-f="att1" value="${esc(p.at.t1)}" style="width:7.5em">`:''}</td>
+      <td style="font-size:13px">${on?sameSlot(O,o=>o.day+'|'+o.a+'|'+o.b+'|'+(o.L.room||'')).map(G=>{const o=G[0],d=dateOf(o.week,o.day),hol=D.set.holidays.includes(ymd(d));return `<div style="white-space:nowrap${hol?';color:var(--red)':''}"><b>${esc(o.L.label==='ย้ายเวลา'?secsTxt(sl):secsTxt(G.map(q=>q.L)))}</b> · ${DS[o.day]} ${th(d)} ${hm(o.a)}–${hm(o.b)}${o.L.room?' '+esc(o.L.room):''}${hol?' วันหยุด':''}</div>`}).join('')||'<span class="hint" style="margin:0">ไม่มีคาบบรรยาย</span>':''}</td></tr>`}
+    if(!M.length)h+='<tr><td colspan="6" class="hint">ยังไม่มีหัวข้อบรรยาย เพิ่มที่ข้อมูลตั้งต้น วิชาและหัวข้อ</td></tr>';
+    return {h,info,n:M.length,on:M.filter(o=>+o.p.week>0).length}}
+function renderLec(){}function renderHome(){
+  document.getElementById('tname').textContent=tl(D);
+  document.getElementById('home-terms').innerHTML=R.terms.slice().sort(byTerm).map(t=>{
+    const tp=TP(t),n=tp.reduce((a,p)=>a+t.sections.filter(s=>s.course===p.course).length,0),done=Object.keys(t.asg||{}).length>0;
+    const st=t.locked?['ล็อกแล้ว ทำเรียบร้อย',0]:!t.sections.length?['ยังไม่มี section',1]:!tp.length?['ยังไม่กำหนดหัวข้อ',1]:(t.stale||!done)?['ต้องกดสุ่มผู้คุม lab',1]:['สุ่มผู้คุม lab แล้ว',0];
+    const d=pd(t.set.start);
+    return `<div class="tc${t.id===D.id?' cur':''}"><h3>${esc(tl(t))}</h3>
+    <dl><dt>เริ่มภาค</dt><dd>${th(d)}</dd><dt>อาจารย์คุมแล็บ</dt><dd>${t.teachers.filter(can).length} ท่าน</dd><dt>section</dt><dd>${t.sections.length}</dd><dt>หัวข้อ</dt><dd>${tp.length}</dd><dt>ครั้งแล็บ</dt><dd>${n}</dd></dl>
+    ${t.note?`<span class="st">${esc(t.note)}</span>`:''}<div class="tf"><span class="st${st[1]?' bad':''}">${st[0]}</span>
+    <button class="pri${t.locked?' lk':''}" data-act="open-term" data-id="${esc(t.id)}">กำหนดตารางสอน${t.locked?' (ดำเนินการเสร็จสิ้น)':''}</button></div></div>`}).join('');
+}
+const secSort=A=>A.slice().sort((a,b)=>String(a.course).localeCompare(String(b.course))||String(a.sec).localeCompare(String(b.sec),undefined,{numeric:true})||String(a.label).localeCompare(String(b.label)));
+// step 2: master = course, detail = its sections in two tabs (section + lecture slot / lab)
+const SCL=new Set(),STAB={};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-stab]');if(b){STAB[b.dataset.code]=b.dataset.stab;renderSecs();return}
+  const o=e.target.closest('[data-sopen]');if(o){const k=o.dataset.sopen;SCL.has(k)?SCL.delete(k):SCL.add(k);renderSecs()}});
+function renderSecs(){
+  const cs=v=>opt([...(CS().some(c=>c.code===v)?[]:[[v,v||'-']]),...CS().map(c=>[c.code,c.code])],v);
+  const L=secSort(D.sections),LS=D.lectures||(D.lectures=[]);
+  const lecTd=(attr,x)=>`<td>${roomSel('lec',attr,x?x.room:'')}</td>
+    <td><select class="w9" ${attr} data-f="day" aria-label="วันบรรยาย">${x?'':'<option value="" selected>ไม่มีบรรยาย</option>'}${opt(DAYS.map((d,i)=>[i,d]),x?x.day:'')}${x?'<option value="">ไม่มีบรรยาย</option>':''}</select></td>
+    <td><input type="time" step="1800" ${attr} data-f="t0" value="${esc(x?x.t0:'')}" style="width:7.5em" aria-label="บรรยายเริ่ม"></td>
+    <td><input type="time" step="1800" ${attr} data-f="t1" value="${esc(x?x.t1:'')}" style="width:7.5em" aria-label="บรรยายถึง"></td>`;
+  const lx=x=>`data-c="lectures" data-id="${esc(x.id)}"`;
+  const extra=(x,SS)=>`<tr><td colspan="5"><select class="w9" ${lx(x)} data-f="sid"${x.sid&&SS.some(q=>q.id===x.sid)?'':' style="color:var(--red)"'} aria-label="section"><option value="">${esc(x.label||'เลือก section')}</option>${SS.map(q=>`<option value="${esc(q.id)}"${q.id===x.sid?' selected':''}>คาบเพิ่ม · sec ${esc(q.sec||'-')} ${esc(q.label)}</option>`).join('')}</select></td>${lecTd(lx(x),x)}<td colspan="8" class="hint" style="margin:0">คาบบรรยายเพิ่ม</td><td><button class="del" data-act="del-lec" data-id="${esc(x.id)}">ลบ</button></td></tr>`;
+  const codes=[...new Set([...L.map(s=>s.course),...LS.map(x=>x.course)])].sort((a,b)=>String(a).localeCompare(String(b)));
+  let h=`<thead><tr><th></th><th>รหัสวิชา</th><th>ชื่อวิชา</th><th>section</th><th>นิสิต</th><th>บรรยาย/สัปดาห์</th><th>section ที่มีแล็บ</th></tr></thead><tbody>`;
+  codes.forEach((code,ci)=>{const G=L.filter(x=>x.course===code),c=CS().find(x=>x.code===code),CL=LS.filter(x=>x.course===code),op=!SCL.has(code),k=STAB[code]||'sec';
+    const nlab=G.filter(s=>s.lab!==false).length,nslot=sameSlot(CL,x=>x.day+'|'+x.t0+'|'+x.t1+'|'+(x.room||'')).length;
+    h+=`<tr class="mrow${op?' open':''}" data-ro="1"><td class="tog"><button type="button" class="tgl" data-sopen="${esc(code)}" aria-expanded="${op}" aria-label="section ของ ${esc(code)}">${op?'▾':'▸'}</button></td>
+    <td><b>${esc(code||'ยังไม่เลือกวิชา')}</b></td><td>${esc(c&&c.name||'')}${c&&c.med?' <span class="lkb">คณะแพทย์ ไม่สุ่ม</span>':''}</td><td class="num" style="text-align:right">${G.length}</td><td class="num" style="text-align:right">${G.reduce((n,x)=>n+(+x.n||0),0)}</td>
+    <td class="num" style="text-align:right">${nslot} คาบ</td><td class="num" style="text-align:right">${nlab}</td></tr>`;
+    if(!op)return;
+    // one row per section: section, course manager, weekly lecture slot and lab, all together
+    const used=new Set(),nf=(s,kk,lbl)=>`<input class="w4" type="number" min="0" data-c="sections" data-id="${esc(s.id)}" data-f="${kk}" value="${esc(s[kk])}" aria-label="${lbl}">`;
+    let d=`<table class="ed tp" id="t-ss-${ci}"><thead><tr><th>วิชา</th><th>sec</th><th>ชื่อ section</th><th>นิสิต</th><th>ผู้จัดการ<br>รายวิชา</th><th>ห้อง<br>บรรยาย</th><th>วัน<br>บรรยาย</th><th>บรรยาย<br>เริ่ม</th><th>บรรยาย<br>ถึง</th><th>มี<br>แล็บ</th><th>กลุ่ม</th><th>ผู้คุม/<br>ครั้ง</th><th>ห้อง<br>แล็บ</th><th>วัน<br>แล็บ</th><th>ช่วงเวลา<br>แล็บ</th><th>แล็บ<br>เริ่ม</th><th>แล็บ<br>ถึง</th><th></th></tr></thead><tbody>`;
+    for(const s of G){const a=`data-c="sections" data-id="${esc(s.id)}"`,f=CL.find(x=>x.sid===s.id);if(f)used.add(f.id);
+      d+=`<tr${s.lab===false?' class="nolab"':''}><td><select class="w6" ${a} data-f="course" aria-label="วิชา">${cs(s.course)}</select></td>
+      <td><input class="w4" ${a} data-f="sec" value="${esc(s.sec)}" aria-label="sec"></td>
+      <td><input ${a} data-f="label" value="${esc(s.label)}" placeholder="เช่น พยาบาล" style="min-width:10em" aria-label="ชื่อ section"></td>
+      <td><input type="number" min="0" class="w6" ${a} data-f="n" value="${esc(s.n)}" aria-label="จำนวนนิสิต"></td>
+      <td><select class="w9" ${a} data-f="mgr" aria-label="ผู้จัดการรายวิชา">${opt([['','-'],...D.teachers.filter(t=>t.work!==false||t.id===s.mgr).map(t=>[t.id,t.code+' '+(t.name||'')])],s.mgr||'')}</select></td>
+      ${lecTd(f?lx(f):`data-c="newlec" data-id="${esc(s.id)}"`,f)}
+      <td><input type="checkbox" ${a} data-f="lab"${s.lab!==false?' checked':''} aria-label="มีแล็บ"></td>
+      <td>${nf(s,'groups','กลุ่ม')}</td><td>${nf(s,'staff','ผู้คุมต่อครั้ง')}</td><td>${roomSel('lab',a,s.room)}</td>
+      <td><select class="w6" ${a} data-f="day" aria-label="วันแล็บ">${opt(DAYS.map((d,i)=>[i,d]),s.day)}</select></td>
+      <td><select class="w6" ${a} data-f="slot" aria-label="ช่วงเวลาแล็บ">${opt(SK.map(k=>[k,SL[k].n]),s.slot)}</select></td>
+      <td><input type="time" step="1800" ${a} data-f="t0" value="${esc(s.t0||'')}" style="width:7.5em" aria-label="แล็บเริ่ม"></td>
+      <td><input type="time" step="1800" ${a} data-f="t1" value="${esc(s.t1||'')}" style="width:7.5em" aria-label="แล็บถึง"></td>
+      <td><button class="del" data-act="del-sec" data-id="${esc(s.id)}">ลบ</button></td></tr>`}
+    // lecture slots from older data that are not a section's first slot (e.g. a second weekly lecture): shown so they can be fixed or deleted
+    for(const x of CL)if(!used.has(x.id))d+=extra(x,G);
+    if(!G.length&&!CL.length)d+='<tr><td colspan="18" class="hint">ยังไม่มี section</td></tr>';
+    d+=`</tbody></table>`;
+    h+=`<tr class="det"><td colspan="7"><div class="detw">${d}</div></td></tr>`});
+  if(!codes.length)h+='<tr><td colspan="7" class="hint">ยังไม่มี section ในปีภาคนี้</td></tr>';
+  document.getElementById('t-secs').innerHTML=h+'</tbody>';
+  document.getElementById('secs-sum').textContent=`${new Set(L.map(s=>s.course)).size} วิชา, ${L.length} section, นิสิตรวม ${L.reduce((n,x)=>n+(+x.n||0),0)} คน, ${LS.length} คาบบรรยาย`;
+}
+function renderSections(){
+  document.getElementById('t-dates').innerHTML=datesHTML();
+}// step 3 สรุปรายละเอียด: laid out like ข้อมูลตั้งต้น วิชาและหัวข้อ, one row per course that has sections or lectures in this term,
+// opened to two tabs: Lecture (lecture topics, was 3.1) and Lab (lab topics and the lab head per room, was 3.2)
+const TK={},TOPEN=new Set();let topenInit=false;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ttab]');if(b){TK[b.dataset.code]=b.dataset.ttab;renderTopics();return}
+  const o=e.target.closest('[data-topen]');if(o){const k=o.dataset.topen;TOPEN.has(k)?TOPEN.delete(k):TOPEN.add(k);renderTopics()}});
+function renderTopics(){
+  const LS=D.lectures||(D.lectures=[]);D.lplan=D.lplan||{};
+  const used=CS().filter(c=>D.sections.some(s=>s.course===c.code)||LS.some(L=>L.course===c.code)||c.topics.some(m=>m.kind==='lec'&&+(D.lplan[m.id]||{}).week>0)),unused=CS().filter(c=>!used.includes(c));
+  if(!topenInit&&used[0]){TOPEN.add(used[0].code);topenInit=true}
+  const P=leadPlan(sessions().filter(x=>!x.tp.med)),bad=new Set(P.none.map(x=>x.tp.id+'|'+x.s.room));
+  document.getElementById('tp-warn').innerHTML=clashHtml(P,'ช่องที่เป็นพื้นแดงในตาราง ควรเพิ่มหรือเปลี่ยนผู้ดูแล')||'<div class="warn" style="border-left-color:var(--gold)">ตรวจแล้ว ไม่มีผู้ดูแล lab คนใดต้องอยู่สองห้องพร้อมกัน</div>';
+  const tsel=(attr,v,blank)=>`<select ${attr}><option value="">${blank}</option>${D.teachers.filter(t=>t.work!==false||t.id===v).map(t=>`<option value="${esc(t.id)}"${t.id===v?' selected':''}>${esc(t.code)}</option>`).join('')}</select>`,TW=topicWhen();
+  let h='<thead><tr><th></th><th>รหัสวิชา</th><th>ชื่อวิชา</th><th>section</th><th>ห้องแล็บ</th><th>หัวข้อในปีภาคนี้</th></tr></thead><tbody>';
+  for(const c of used){const rooms=roomsOf(D,c.code),n=D.sections.filter(s=>s.course===c.code).length,op=TOPEN.has(c.code),k=TK[c.code]||'lec',lec=lecRows(c);
+    const L=c.topics.map((m,i)=>({m,i,p:D.plan[m.id]||{}})).filter(o=>o.m.kind!=='lec').sort((a,b)=>((+a.p.week||99)-(+b.p.week||99))||a.i-b.i),lon=L.filter(o=>+o.p.week>0).length;
+    h+=`<tr class="mrow${op?' open':''}" data-ro="1"><td class="tog"><button type="button" class="tgl" data-topen="${esc(c.code)}" aria-expanded="${op}" aria-label="หัวข้อของ ${esc(c.code)}">${op?'▾':'▸'}</button></td>
+    <td><b>${esc(c.code)}</b></td><td>${esc(c.name||'')}${c.med?' <span class="lkb">คณะแพทย์ ไม่สุ่ม</span>':''}</td><td class="num" style="text-align:right">${n}</td><td>${rooms.map(esc).join(', ')||'-'}</td>
+    <td style="color:var(--mute);white-space:nowrap">บรรยาย ${lec.on}, แล็บ ${lon}</td></tr>`;
+    if(!op)continue;
+    let d=`<div class="seg ktabs" role="tablist">${[['lec','Lecture','หัวข้อบรรยาย',lec.n],['lab','Lab','หัวข้อแล็บและผู้ดูแล lab',L.length]].map(([kk,l,t,cnt])=>`<button type="button" role="tab" data-ttab="${kk}" data-code="${esc(c.code)}" aria-pressed="${k===kk}" aria-selected="${k===kk}"><b>${l}</b>${t}<span>${cnt}</span></button>`).join('')}</div>`;
+    if(k==='lec')d+=`<p class="hint">${esc(lec.info)}</p><table class="ed tp" id="t-tl-${esc(c.code)}"><thead><tr><th>สัปดาห์</th><th>หัวข้อบรรยาย</th><th>ชม.</th><th>ผู้สอน</th><th>ย้ายวันเวลา</th><th>section ที่สอน และวันเวลา</th></tr></thead><tbody>${lec.h}</tbody></table>`;
+    else{d+=`<p class="hint">${n} section, ห้อง ${rooms.map(esc).join(', ')||'-'}</p><table class="ed tp" id="t-tb-${esc(c.code)}"><thead><tr><th>สัปดาห์</th><th>หัวข้อ</th><th>วันเวลา</th><th>ผู้ดูแล lab (ห้องละ 1 คน)</th></tr></thead><tbody>`;
+      for(const {m,p} of L){const a=`data-c="plan" data-id="${esc(m.id)}"`,on=+p.week>0;
+        d+=`<tr class="${on?'':'no'}"><td><input type="number" class="w4" min="1" max="20" ${a} data-f="week" value="${esc(p.week||'')}" placeholder="ไม่เรียน" aria-label="สัปดาห์ ${esc(m.name)}"></td>
+        <td>${esc(m.name)}</td>
+        <td style="white-space:nowrap"><select class="w9" ${a} data-f="atday" data-nodisp aria-label="วันเวลา ${esc(m.name)}">${opt([['','ตามตารางสอน'],...DAYS.map((dd,i)=>[i,'ย้ายไป '+dd])],p.at?p.at.day:'')}</select>${p.at?` <input type="time" step="1800" ${a} data-f="att0" value="${esc(p.at.t0)}" style="width:7.5em"> – <input type="time" step="1800" ${a} data-f="att1" value="${esc(p.at.t1)}" style="width:7.5em">`:''}${on?`<div class="whn">${(TW[m.id]||[]).map(whenTxt).join('')||'<span class="hint" style="margin:0">ไม่มี section ที่มีแล็บ</span>'}</div>`:''}</td>
+        <td><div class="rm">${rooms.map(r=>`<label><span>${esc(r)}</span>${tsel(a+` data-f="room" data-room="${esc(r)}" class="w6 lead${bad.has(m.id+'|'+r)?' conf':''}"`,(p.rooms||{})[r]||'',esc(mgrTx(c.code,r)))}</label>`).join('')}</div></td></tr>`}
+      if(!L.length)d+='<tr><td colspan="4" class="hint">ยังไม่มีหัวข้อแล็บ เพิ่มที่ข้อมูลตั้งต้น วิชาและหัวข้อ</td></tr>';
+      d+='</tbody></table>'}
+    h+=`<tr class="det"><td colspan="6"><div class="detw">${d}</div></td></tr>`}
+  if(!used.length)h+='<tr><td colspan="6" class="hint">ยังไม่มี section ในปีภาคนี้ เพิ่มในข้อ 2</td></tr>';
+  document.getElementById('t-tp').innerHTML=h+'</tbody>';
+  document.getElementById('tp-cnt').textContent=used.length+' วิชา';
+  document.getElementById('tp-note').textContent=unused.length?'วิชาที่ไม่มี section ในปีภาคนี้: '+unused.map(c=>c.code).join(', '):'';
+}function renderRooms(){let h='<thead><tr><th>รหัสห้อง</th><th>ประเภท</th><th>ความจุ (คน)</th><th>หมายเหตุ</th><th>ใช้ในปีภาคนี้</th><th></th></tr></thead><tbody>';
+  for(const ty of ['lec','lab']){const L=R.rooms.filter(r=>r.type===ty).sort((a,b)=>a.code.localeCompare(b.code));h+=`<tr class="gp"><td colspan="6">${RT[ty]} <span style="font-weight:400;color:var(--mute)">${L.length} ห้อง</span></td></tr>`;
+    for(const r of L){const a=`data-c="rooms" data-id="${esc(r.id)}"`,use=ty==='lec'?(D.lectures||[]).filter(x=>x.room===r.code).length+' คาบบรรยาย':D.sections.filter(x=>x.room===r.code).length+' section';
+      h+=`<tr><td><input class="w6" ${a} data-f="code" value="${esc(r.code)}"></td><td><select class="w9" ${a} data-f="type">${opt([['lec',RT.lec],['lab',RT.lab]],r.type)}</select></td>
+      <td><input type="number" min="0" class="w4" ${a} data-f="cap" value="${esc(r.cap)}"></td><td><input ${a} data-f="note" value="${esc(r.note)}" style="min-width:12em"></td>
+      <td style="color:var(--mute);white-space:nowrap">${use}</td><td><button class="del" data-act="del-room" data-id="${esc(r.id)}">ลบ</button></td></tr>`}
+    if(!L.length)h+='<tr><td colspan="6" class="hint">ยังไม่มีห้อง</td></tr>'}
+  document.getElementById('t-rooms').innerHTML=h+'</tbody>'}
+// master week = default teaching week; terms still on the old value (or unset) follow it, terms changed in step 4 keep theirs
+function setMWeek(m,c,v){const old=m.week;m.week=v;const same=w=>(+w>0?+w:'')===(+old>0?+old:'');
+  for(const X of R.terms){if(X.locked)continue;if(m.kind==='lec'){X.lplan=X.lplan||{};const q=X.lplan[m.id];if(!q)X.lplan[m.id]={week:v,by:[],at:null};else if(same(q.week))q.week=v}
+    else{X.plan=X.plan||{};let q=X.plan[m.id];if(q&&!same(q.week))continue;if(!q)q=X.plan[m.id]={week:'',lec:'',rooms:{}};q.week=v;
+      if(+v>0&&!Object.values(q.rooms||{}).some(Boolean)&&(m.by||[]).length){q.rooms={};roomsOf(X,c.code).forEach((r,i)=>q.rooms[r]=m.by[i]||m.by[0])}}
+    X.stale=true}}
+// when each topic is taught this term: groups of same date+time, with the sections and rooms
+function topicWhen(){const M={};const add=(id,week,day,a,b,sec,room)=>{const d=dateOf(week,day),k=week+'|'+day+'|'+a+'|'+b,A=M[id]||(M[id]=[]);let g=A.find(g=>g.k===k);
+    if(!g)A.push(g={k,week,d,day,a,b,secs:[],rooms:[],hol:D.set.holidays.includes(ymd(d))});if(sec!==''&&sec!=null&&!g.secs.includes(sec))g.secs.push(sec);if(room&&!g.rooms.includes(room))g.rooms.push(room)};
+  for(const x of sessions())add(x.tp.id,x.week,x.day,x.t[0],x.t[1],x.s.sec,x.s.room);
+  for(const o of lecOcc()){const s=D.sections.find(s=>s.id===o.L.sid);add(o.m.id,o.week,o.day,o.a,o.b,s?s.sec:(o.L.label||''),o.L.room)}
+  for(const id in M){M[id].sort((p,q)=>p.d-q.d||p.a-q.a);M[id].forEach(g=>g.secs.sort((a,b)=>(+a||0)-(+b||0)||String(a).localeCompare(String(b))))}return M}
+const whenTxt=g=>`<div class="wd${g.hol?' hol':''}"><b>${DS[g.day]} ${th(g.d)}</b> ${hm(g.a)}–${hm(g.b)} <span>sec ${g.secs.join(', ')||'-'}${g.hol?' · วันหยุด':''}</span></div>`;
+const CK={},OPEN=new Set();let openInit=false;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-ktab]');if(b){CK[b.dataset.cid]=b.dataset.ktab;renderCourses();return}
+  const o=e.target.closest('[data-open]');if(o){const id=o.dataset.open;OPEN.has(id)?OPEN.delete(id):OPEN.add(id);renderCourses()}});
+function renderCourses(){
+  const isL=m=>m.kind==='lec';if(!openInit&&R.courses[0]){OPEN.add(R.courses[0].id);openInit=true}
+  let h='<thead><tr><th></th><th>รหัสวิชา</th><th>ชื่อวิชา</th><th>วิชาพื้นฐาน</th><th>รายวิชาคณะแพทย์</th><th>ชม./สัปดาห์</th><th>หัวข้อ</th><th></th></tr></thead><tbody>';
+  for(const c of R.courses){const a=`data-c="courses" data-id="${esc(c.id)}"`,nl=c.topics.filter(isL).length,op=OPEN.has(c.id),k=CK[c.id]||'lec';
+    h+=`<tr class="mrow${op?' open':''}"><td class="tog"><button type="button" class="tgl" data-open="${esc(c.id)}" aria-expanded="${op}" aria-label="หัวข้อของ ${esc(c.code)}">${op?'▾':'▸'}</button></td>
+    <td><input ${a} data-f="code" value="${esc(c.code)}" aria-label="รหัสวิชา"></td><td><input ${a} data-f="name" value="${esc(c.name)}" aria-label="ชื่อวิชา"></td>
+    <td><input type="checkbox" ${a} data-f="basic"${c.basic?' checked':''} aria-label="วิชาพื้นฐาน"></td>
+    <td><input type="checkbox" ${a} data-f="med"${c.med?' checked':''} aria-label="รายวิชาคณะแพทย์ (ไม่สุ่มผู้คุม lab)"></td>
+    <td><input type="number" min="0" step="0.5" ${a} data-f="wk" value="${esc(c.wk??'')}" aria-label="ชม./สัปดาห์"></td>
+    <td style="color:var(--mute);white-space:nowrap">บรรยาย ${nl}, แล็บ ${c.topics.length-nl}</td>
+    <td style="white-space:nowrap"><button class="del" data-act="del-course" data-id="${esc(c.id)}">ลบ</button></td></tr>`;
+    if(!op)continue;
+    const L=c.topics.map((m,i)=>({m,i})).filter(o=>isL(o.m)===(k==='lec')).sort((a,b)=>((+a.m.week||99)-(+b.m.week||99))||a.i-b.i).map(o=>o.m);
+    let d=`<div class="seg ktabs" role="tablist">${[['lec','Lecture','หัวข้อบรรยาย'],['lab','Lab','หัวข้อปฏิบัติการ']].map(([kk,l,s])=>`<button type="button" role="tab" data-ktab="${kk}" data-cid="${esc(c.id)}" aria-pressed="${k===kk}" aria-selected="${k===kk}"><b>${l}</b>${s}<span>${c.topics.filter(m=>isL(m)===(kk==='lec')).length}</span></button>`).join('')}</div>
+      <p class="hint">รวม ${L.reduce((a,m)=>a+(+m.hrs||0),0)} ชม.</p>
+      <table class="ed tp" id="t-top-${esc(c.id)}"><thead><tr><th>สัปดาห์ที่เรียน</th><th>หัวข้อ</th><th>ผู้สอน</th><th>ชั่วโมง</th>${k==='lab'?'<th>lab ทำจริง</th>':''}<th></th></tr></thead><tbody>`;
+    L.forEach((m,i)=>{d+=`<tr><td style="width:7.5em;font-weight:700;color:var(--pu)"><input type="number" min="1" max="20" data-c="mtopics" data-id="${esc(m.id)}" data-f="week" value="${esc(m.week??'')}" aria-label="สัปดาห์ที่เรียน"></td><td><input data-c="mtopics" data-id="${esc(m.id)}" data-f="name" value="${esc(m.name)}" aria-label="หัวข้อ"></td>
+      <td>${tmulti(`data-c="mtopics" data-id="${esc(m.id)}" data-f="by"`,m.by,k==='lab'?esc(mgrTx(c.code)):'-')}</td>
+      <td><input type="number" min="0" step="0.5" data-c="mtopics" data-id="${esc(m.id)}" data-f="hrs" value="${esc(m.hrs??'')}" aria-label="ชั่วโมง"></td>
+      ${k==='lab'?`<td><input type="checkbox" data-c="mtopics" data-id="${esc(m.id)}" data-f="real"${m.real!==false?' checked':''} aria-label="lab ทำจริง"></td>`:''}
+      <td style="white-space:nowrap"><button class="del" data-act="del-mtopic" data-id="${esc(m.id)}">ลบ</button></td></tr>`});
+    if(!L.length)d+=`<tr><td colspan="${k==='lab'?6:5}" class="hint">ยังไม่มีหัวข้อ${k==='lec'?'บรรยาย':'แล็บ'}</td></tr>`;
+    d+=`</tbody></table><p style="margin:10px 0 0"><button data-act="add-mtopic" data-kind="${k}" data-id="${esc(c.id)}">+ เพิ่มหัวข้อ${k==='lec'?'บรรยาย':'แล็บ'}</button></p>`;
+    h+=`<tr class="det"><td colspan="8"><div class="detw">${d}</div></td></tr>`}
+  if(!R.courses.length)h+='<tr><td colspan="8" class="hint">ยังไม่มีวิชา</td></tr>';
+  document.getElementById('t-clist').innerHTML=h+'</tbody>';
+  document.getElementById('c-cnt').textContent=R.courses.length+' วิชา';}function render(){
+  document.body.classList.toggle('term-locked',!!D.locked);document.getElementById('lockbar').hidden=!D.locked;
+  const S=sessions();
+  document.getElementById('sub').textContent=`ปีการศึกษา ${D.year} ${D.sem==='ฤดูร้อน'?'ภาคฤดูร้อน':'ภาค '+D.sem}: ${D.teachers.filter(can).length} อาจารย์คุมแล็บ, ${D.sections.length} section, ${TP().length} หัวข้อ, ${S.length} ครั้งแล็บ${D.note?', '+D.note:''}`;
+  renderTerms();renderRoster();renderMed();renderTeachers();renderSections();renderTopics();renderCourses();renderHome();renderLec();renderSecs();renderRooms();renderTT();
+}
+const IN=['labstaff','sections','topics','roster','med','summary'],MS=['terms','teachers','courses','rooms'];let renderTT=()=>{};
+function show(){const h=location.hash.slice(1)==='secs'?'sections':location.hash.slice(1),v=['tt','home',...MS,...IN].includes(h)?h:'tt',inn=IN.includes(v),inm=MS.includes(v);
+  document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v));
+  document.getElementById('termbar').hidden=!inn;document.getElementById('masterbar').hidden=!inm;
+  document.querySelectorAll('.tabs a').forEach(a=>a.toggleAttribute('aria-current',a.dataset.v===v||(inn&&a.dataset.v==='home')||(inm&&a.dataset.v==='master')));renderTT()}
+let tt;function toast(m,u){const e=document.getElementById('toast');document.getElementById('tmsg').textContent=m;document.getElementById('tundo').hidden=!u;e.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>e.classList.remove('on'),5000)}
+// non-administrators can look and export, but nothing they click or type is saved
+const RO_OK=['copy-json','copy-sum','copy-tsv','open-term'];
+document.addEventListener('click',e=>{if(isAdmin())return;const b=e.target.closest('[data-act],[data-edit],[data-tlock]');
+  if(b&&(b.dataset.edit!==undefined||b.dataset.tlock||(b.dataset.act&&!RO_OK.includes(b.dataset.act)))){e.preventDefault();e.stopImmediatePropagation();toast('เฉพาะผู้ดูแลระบบเท่านั้นที่แก้ไขและบันทึกข้อมูลได้')}},true);
+function copy(t,m){const o=document.getElementById('out');(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>toast(m)).catch(()=>{o.hidden=false;o.textContent=t;toast('คัดลอกอัตโนมัติไม่ได้ ข้อความแสดงด้านล่าง')})}
+
+document.addEventListener('change',e=>{const el=e.target;
+  if(!isAdmin()&&(el.dataset.c||el.dataset.asg||el.id==='trials')){toast('เฉพาะผู้ดูแลระบบเท่านั้นที่แก้ไขและบันทึกข้อมูลได้');render();return}
+  {const c=el.dataset.c,f=el.dataset.f;if(D.locked&&(el.dataset.asg||el.id==='trials'||['sections','lectures','newlec','lecby','lplan','plan','med'].includes(c)||(c==='teachers'&&['active','off'].includes(f)))){toast('ปีภาคนี้ล็อกแล้ว ปลดล็อกได้ที่ข้อมูลตั้งต้น ปีภาค');render();return}
+   if(c==='terms'){const tt=R.terms.find(x=>x.id===el.dataset.id);if(tt&&tt.locked&&f!=='holidays'){toast(tl(tt)+' ล็อกแล้ว ปลดล็อกก่อนแก้ไข');render();return}}}
+  if(el.dataset.asg){const k=el.dataset.asg,i=+el.dataset.i,x=sessions().find(s=>s.key===k);const a=(D.asg[k]||[]).slice();while(a.length<(x?x.need:i+1))a.push('');a[i]=el.value;D.asg[k]=a;D.lock[k]=true;save();renderRoster();return}
+  if(el.id==='trials'){D.set.trials=Math.max(1,Math.min(3000,+el.value||400));save();return}
+  if(el.id==='term'){R.cur=el.value;pick();undo=null;save();render();toast('เปลี่ยนเป็น '+tl(D));return}
+  const c=el.dataset.c;if(!c)return;
+  /* date fields typed as dd/mm/yyyy: a wrong one is kept as typed, marked red and blocks บันทึก until fixed */
+  {const f=el.dataset.f,dk=c+'|'+el.dataset.id+'|'+f;if((c==='terms'&&(f==='start'||f==='holidays'))||(c==='med'&&f==='date')){
+    const P=f==='holidays'?el.value.split(/[\s,]+/).filter(Boolean).map(pDmy):[el.value.trim()?pDmy(el.value):''],bad=P.some(v=>v===null)||(f==='start'&&!el.value.trim());
+    if(bad){BADD[dk]=f;el.setAttribute('aria-invalid','true');/* keep the typed text in the row copy too, the dialog is rebuilt from it */document.querySelectorAll('.orig [data-c="'+c+'"][data-f="'+f+'"]').forEach(o=>{if(o.dataset.id===el.dataset.id&&o!==el){o.value=el.value;o.setAttribute('aria-invalid','true')}});const m=document.getElementById('dlg-e');if(document.getElementById('dlg').open){m.textContent=DMYMSG;m.hidden=false}return}
+    delete BADD[dk];el.removeAttribute('aria-invalid');el.dataset.iso=f==='holidays'?P.join(','):P[0]}}
+  if(c==='terms'){const t=R.terms.find(x=>x.id===el.dataset.id);if(!t)return;const f=el.dataset.f;
+    if(f==='start'){t.set.start=el.dataset.iso;t.stale=true}
+    else if(f==='holidays'){t.set.holidays=el.dataset.iso?el.dataset.iso.split(','):[]}/* holidays only colour dates red: no effect on the draw */
+    else t[f]=f==='year'?+el.value:el.value;
+    if((f==='year'||f==='sem')&&R.terms.some(x=>x!==t&&x.year===t.year&&x.sem===t.sem))toast(tl(t)+' ซ้ำกับที่มีอยู่แล้ว');
+    save();render();return}
+  if(c==='courses'){const x=R.courses.find(y=>y.id===el.dataset.id);if(!x)return;
+    if(el.dataset.f==='code'){const o=x.code,v=el.value.trim();if(!v||R.courses.some(y=>y!==x&&y.code===v)){toast(v?'รหัสวิชา '+v+' มีอยู่แล้ว':'ใส่รหัสวิชา');render();return}
+      R.terms.filter(t=>!SNAP(t)).forEach(t=>{t.sections.forEach(s=>{if(s.course===o)s.course=v});});x.code=v;R.courses.sort((a,b)=>a.code.localeCompare(b.code))}
+    else if(el.dataset.f==='basic')x.basic=el.checked;else if(el.dataset.f==='med'){x.med=el.checked;R.terms.forEach(X=>{if(!X.locked)X.stale=true})}else if(el.dataset.f==='wk')x.wk=el.value===''?'':+el.value;else x.name=el.value;save();render();return}
+  if(c==='rooms'){const r=R.rooms.find(x=>x.id===el.dataset.id);if(!r)return;const f=el.dataset.f;
+    if(f==='code'){const o=r.code,v=el.value.trim();if(!v||R.rooms.some(x=>x!==r&&x.code===v)){toast(v?'รหัสห้อง '+v+' มีอยู่แล้ว':'ใส่รหัสห้อง');render();return}
+      R.terms.filter(t=>!SNAP(t)).forEach(t=>{t.sections.forEach(s=>{if(s.room===o)s.room=v});(t.lectures||[]).forEach(L=>{if(L.room===o)L.room=v});Object.values(t.plan||{}).forEach(p=>{if(p.rooms&&o in p.rooms){p.rooms[v]=p.rooms[o];delete p.rooms[o]}})});r.code=v}
+    else r[f]=f==='cap'?(el.value===''?'':+el.value):el.value;save();render();return}
+  if(c==='mtopics'){for(const x of R.courses)for(const m of x.topics)if(m.id===el.dataset.id){if(el.dataset.f==='by')m.by=tset(m.by,el);else if(el.dataset.f==='week')setMWeek(m,x,+el.value>0?+el.value:'');else if(el.dataset.f==='real'){m.real=el.checked;R.terms.forEach(X=>{if(!X.locked)X.stale=true})}else if(el.dataset.f==='hrs')m.hrs=el.value===''?'':+el.value;else m.name=el.value}save();render();return}
+  if(c==='lecby'){const L=(D.lectures||[]).find(x=>x.id===el.dataset.id);if(!L)return;const w=el.dataset.w,bad=[];
+    const ids=el.value.split(/[\s,\/]+/).filter(Boolean).map(code=>{const t=D.teachers.find(x=>x.code.toUpperCase()===code.toUpperCase());if(!t)bad.push(code);return t&&t.id}).filter(Boolean);
+    if(ids.length)L.by[w]=[...new Set(ids)];else delete L.by[w];if(bad.length)toast('ไม่พบรหัส '+bad.join(', '));D.stale=true;save();render();return}
+  if(c==='lplan'){const id=el.dataset.id,f=el.dataset.f;D.lplan=D.lplan||{};const p=D.lplan[id]||(D.lplan[id]={week:'',by:[],at:null});
+    if(f==='week')p.week=+el.value>0?+el.value:'';
+    else if(f==='by'){const m=R.courses.flatMap(c=>c.topics).find(x=>x.id===id);p.by=tset(p.by&&p.by.length?p.by:(m&&m.by)||[],el);if(!p.by.length)p.by=[]}
+    else if(f==='atday'){p.at=el.value===''?null:{day:+el.value,t0:(p.at&&p.at.t0)||'09:00',t1:(p.at&&p.at.t1)||'12:00'}}
+    else if((f==='att0'||f==='att1')&&p.at)p.at[f.slice(2)]=el.value;
+    D.stale=true;save();render();return}
+  if(c==='plan'){const id=el.dataset.id,f=el.dataset.f,p=D.plan[id]||(D.plan[id]={week:'',lec:'',rooms:{}});p.rooms=p.rooms||{};
+    if(f==='week'&&+el.value>0&&!Object.values(p.rooms||{}).some(Boolean)){const m=R.courses.flatMap(c=>c.topics.map(t=>[c,t])).find(([c,t])=>t.id===id);if(m&&(m[1].by||[]).length){p.rooms=p.rooms||{};roomsOf(D,m[0].code).forEach((r,i)=>p.rooms[r]=m[1].by[i]||m[1].by[0])}}
+    if(f==='atday'){if(el.value==='')delete p.at;else p.at={day:+el.value,t0:(p.at&&p.at.t0)||'09:00',t1:(p.at&&p.at.t1)||'12:00'}}else if(f==='att0'||f==='att1'){if(p.at)p.at[f.slice(2)]=el.value}else if(f==='room')p.rooms[el.dataset.room]=el.value;else if(f==='week')p.week=+el.value>0?+el.value:'';else p[f]=el.value;
+    D.stale=true;save();render();return}
+  if(c==='users'){R.users=R.users||{};const id=el.dataset.id,f=el.dataset.f,u=R.users[id]||(R.users[id]={user:'',hash:'',salt:'',role:'teacher'});
+    if(f==='user'){const v=el.value.trim();if(v&&Object.entries(R.users).some(([k,x])=>k!==id&&(x.user||'').toLowerCase()===v.toLowerCase())){toast('ชื่อผู้ใช้ '+v+' มีคนใช้แล้ว');render();return}u.user=v;save();render();return}
+    if(f==='role'){u.role=el.value;save();render();gate();return}
+    if(f==='pw'&&window.SSP_AUTH){if(!el.value)return;const pw=el.value;(async()=>{try{const r=await fetch('api/users/'+encodeURIComponent(id)+'/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw,user:u.user,role:u.role})});if(!r.ok)throw 0;const j=await r.json();u.hash='*';delete u.salt;if(j.signedIn){location.reload();return}save();render();gate();toast('ตั้งรหัสผ่านแล้ว')}catch(_){toast('ตั้งรหัสผ่านไม่สำเร็จ');render()}})();return}
+    if(f==='pw'){if(!el.value)return;const pw=el.value;(async()=>{u.salt=uid()+uid();u.hash=await hpw(u.salt,pw);if(!ME&&needLogin()&&u.role==='admin')setMe(id);save();render();gate();toast('ตั้งรหัสผ่านแล้ว')})();return}}
+  // a section's lecture slot typed in for the first time; choosing "ไม่มีบรรยาย" removes a slot
+  if(c==='newlec'){const s=SEC(el.dataset.id),f=el.dataset.f;if(!s||el.value==='')return;D.lectures=D.lectures||[];const L={id:uid(),course:s.course,sid:s.id,label:'',room:'',day:0,t0:'09:00',t1:'12:00'};
+    L[f]=f==='day'?+el.value:el.value;D.lectures.push(L);D.stale=true;save();render();return}
+  if(c==='lectures'&&el.dataset.f==='day'&&el.value===''){D.lectures=(D.lectures||[]).filter(x=>x.id!==el.dataset.id);D.stale=true;save();render();return}
+  if(c==='med'){const m=(D.med||[]).find(x=>x.id===el.dataset.id);if(!m)return;const f=el.dataset.f;if(f==='by')m.by=tset(m.by,el);else if(f==='date')m.date=el.dataset.iso||'';else m[f]=el.value;save();render();return}
+  if(c==='teachers'&&['code','name','work'].includes(el.dataset.f)){const t=(R.mt||[]).find(x=>x.id===el.dataset.id);if(!t)return;t[el.dataset.f]=el.dataset.f==='work'?el.value==='1':el.value;syncT();save();render();return}
+  const it=D[c].find(x=>x.id===el.dataset.id);if(!it)return;const f=el.dataset.f;
+  let v=el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;
+  if(f==='off')v=el.value.split(/[\s,]+/).map(Number).filter(n=>n>0);
+  if(f==='day')v=+v;
+  if(c==='sections'&&f==='slot'&&DEF[v]){it.t0=DEF[v][0];it.t1=DEF[v][1]}   // choosing a slot fills in its usual times; they are saved with the section
+  if(c==='lectures'&&f==='course')it.sid='';
+  if(c==='sections'&&f==='course'){(D.lectures||[]).forEach(L=>{if(L.sid===it.id)L.course=v});SCL.delete(v);STAB[v]='sec'}
+  if(c==='sections'&&f==='t0'&&v)it.slot=slotOf(mins(v));
+  if(f==='work')v=el.value==='1';
+  it[f]=v;if(c==='teachers'&&['code','name','work'].includes(f))syncT();else D.stale=true;save();render();
+});
+document.addEventListener('click',e=>{const lk=e.target.closest('[data-tlock]');if(lk){const t=R.terms.find(x=>x.id===lk.dataset.tlock);if(!t)return;
+    if(!t.locked){/* a term whose lab supervisors break the rules (clash, not supervising, off, missing) cannot be locked */{const o=D;let r;try{D=t;r=checkTerm()}finally{D=o}
+      if(r.bad.length||r.miss){toast('ล็อก '+tl(t)+' ไม่ได้: ผู้คุม lab ไม่เป็นไปตามข้อกำหนด '+r.bad.length+' ช่อง'+(r.miss?' ขาด '+r.miss+' ช่อง':'')+' แก้ที่ข้อ 4 ผู้คุม lab ของปีภาคนี้ก่อน');return}}
+      t.locked=true;t.snap=mkSnap();undo=null;save();render();toast('ล็อก '+tl(t)+' แล้ว ปลดล็อกต้องใช้รหัสผ่านผู้ดูแลระบบ');return}
+    askAdmin(tl(t)).then(ok=>{if(!ok)return;t.locked=false;delete t.snap;syncT();undo=null;save();render();toast('ปลดล็อก '+tl(t)+' แล้ว')});return}
+  const b=e.target.closest('[data-act]');if(!b)return;const a=b.dataset.act,id=b.dataset.id;
+  if(D.locked&&['shuffle','unlock','add-sec','del-sec','add-lec','del-lec','add-med','del-med','reset'].includes(a)){toast('ปีภาคนี้ล็อกแล้ว ปลดล็อกได้ที่ข้อมูลตั้งต้น ปีภาค');return}
+  if(a==='del-term'){const tt=R.terms.find(x=>x.id===id);if(tt&&tt.locked){toast(tl(tt)+' ล็อกแล้ว ปลดล็อกก่อนลบ');return}}
+  if(a==='shuffle'){const go=()=>{const before=JSON.parse(JSON.stringify(D.asg||{}));solve(Math.floor(Math.random()*1e6));CHK=null;SHUF={id:D.id,before,after:JSON.parse(JSON.stringify(D.asg||{}))};render();toast('สุ่มแล้ว')},n=medOcc().length;
+    /* รายวิชาคณะแพทย์ already entered: ask first; the random draw ignores their times and any clash is shown in menu 5 */
+    if(!n){go();return}const d=document.getElementById('cfdlg');document.getElementById('cf-n').textContent='('+n+' รายการ)';
+    document.getElementById('cf-ok').onclick=()=>{d.close();go()};document.getElementById('cf-x').onclick=()=>d.close();d.showModal();document.getElementById('cf-x').focus();return}
+  if(a==='unlock'){delete D.lock[b.dataset.k];save();renderRoster();return}
+  if(a==='shuf-x'){SHUF=null;render();return}
+  if(a==='chk-x'){CHK=null;render();return}
+  if(a==='undo'){if(undo){SHUF=null;R=JSON.parse(undo);pick();undo=null;save();render();toast('เลิกทำแล้ว')}return}
+  if(a==='open-term'){R.cur=id;pick();undo=null;save();render();location.hash=D.stale||!Object.keys(D.asg).length?'labstaff':'roster';scrollTo(0,0);return}
+  if(a==='del-term'&&R.terms.length<2){toast('ต้องมีอย่างน้อย 1 ปีภาค');return}
+  // new term = the term after the latest one; teachers, sections, lectures and topic weeks are carried over from it, lab assignments start empty
+  if(a==='add-term'){const last=R.terms.slice().sort(byTerm)[0]||D,cp=JSON.parse(JSON.stringify(last));let y=+last.year,s=last.sem==='1'?'2':(y++,'1');
+    while(R.terms.some(t=>t.year===y&&t.sem===s)){if(s==='1')s='2';else{s='1';y++}}
+    const d=pd(last.set.start);d.setDate(d.getDate()+182);
+    R.terms.push({id:uid(),year:y,sem:s,note:'',teachers:cp.teachers,sections:cp.sections||[],plan:cp.plan||{},lectures:cp.lectures||[],lplan:cp.lplan||{},asg:{},lock:{},seed:Math.floor(Math.random()*1e6),stale:true,set:{start:ymd(d),holidays:[],trials:(cp.set&&cp.set.trials)||400}});syncT();
+    save();render();return}
+  if(a==='copy-tsv'){const rows=[['สัปดาห์','วันที่','ช่วงเวลา','กลุ่มวิชา','หัวข้อ','วิชา/section','ห้อง','หัวหน้าแล็บ','ผู้คุม']];
+    sessions().forEach(x=>{const s=D.asg[x.key]||[];rows.push([x.week,DAYS[x.day]+' '+th(x.date)+(x.hol?' (วันหยุด)':''),hm(x.t[0])+'–'+hm(x.t[1]),x.tp.course,x.tp.name,secName(x.s),x.s.room,tcode(s[0]||''),s.slice(1).filter(Boolean).map(tcode).join(', ')])});
+    copy(rows.map(r=>r.join('\t')).join('\n'),'คัดลอกแล้ว วางใน Excel ได้เลย');return}
+  if(a==='copy-sum'){copy(sumTSV(),'คัดลอกสรุปแล้ว วางใน Excel ได้เลย');return}
+  snap();
+  if(a==='del-term'){R.terms=R.terms.filter(t=>t.id!==id);pick()}
+  if(a==='add-teacher'){const nid=uid();R.mt.push({id:nid,code:'ใหม่',name:'',work:true});syncT()}
+  if(a==='del-teacher'){R.mt=R.mt.filter(t=>t.id!==id);R.courses.forEach(c=>c.topics.forEach(m=>{if(m.by)m.by=m.by.filter(x=>x!==id)}));for(const X of R.terms){if(SNAP(X))continue;X.teachers=X.teachers.filter(t=>t.id!==id);Object.values(X.plan||{}).forEach(p=>{for(const r in p.rooms||{})if(p.rooms[r]===id)p.rooms[r]='';if(p.lec===id)p.lec=''});X.sections.forEach(s=>{if(s.mgr===id)s.mgr=''});Object.values(X.lplan||{}).forEach(p=>{p.by=(p.by||[]).filter(x=>x!==id)});R.courses.forEach(c=>c.topics.forEach(m=>{if(m.by)m.by=m.by.filter(x=>x!==id)}));Object.values(X.asg).forEach(r=>r.forEach((x,i)=>{if(x===id)r[i]=''}))}}
+  if(a==='add-room'){let i=1;while(R.rooms.some(r=>r.code==='ห้องใหม่'+i))i++;R.rooms.push({id:uid(),code:'ห้องใหม่'+i,type:b.dataset.type,cap:'',note:''})}
+  if(a==='del-room')R.rooms=R.rooms.filter(r=>r.id!==id);
+  if(a==='add-course'){let i=1;while(R.courses.some(c=>c.code==='ใหม่'+i))i++;R.courses.push({id:uid(),code:'ใหม่'+i,name:'',topics:[]})}
+  if(a==='add-mtopic'){const c=R.courses.find(x=>x.id===id);if(c)c.topics.push(b.dataset.kind==='lec'?{id:uid(),name:'หัวข้อบรรยายใหม่',kind:'lec'}:{id:uid(),name:'หัวข้อแล็บใหม่'})}
+  if(a==='del-course'){const c=R.courses.find(x=>x.id===id);if(c){R.courses=R.courses.filter(x=>x!==c);R.terms.filter(t=>!SNAP(t)).forEach(t=>c.topics.forEach(m=>{delete t.plan[m.id];if(t.lplan)delete t.lplan[m.id]}))}}
+  if(a==='del-mtopic'){R.courses.forEach(c=>c.topics=c.topics.filter(m=>m.id!==id));R.terms.filter(t=>!SNAP(t)).forEach(t=>{delete t.plan[id];if(t.lplan)delete t.lplan[id]})}
+  if(a==='add-lec'){D.lectures=D.lectures||[];const cc=b.dataset.course||D.sections[0]?.course||R.courses[0]?.code||'';SCL.delete(cc);STAB[cc]='sec';const G=D.lectures.filter(x=>x.course===cc),last=G[G.length-1];
+    D.lectures.push({id:uid(),course:cc,sid:'',label:'',room:last?last.room:'',day:last?last.day:0,t0:last?last.t0:'09:00',t1:last?last.t1:'12:00'})}
+  if(a==='del-lec')D.lectures=(D.lectures||[]).filter(x=>x.id!==id);
+  if(a==='add-sec'){const cc=b.dataset.course!==undefined?b.dataset.course:(D.sections.at(-1)?.course||R.courses[0]?.code||'');SCL.delete(cc);STAB[cc]='sec';D.sections.push({id:uid(),course:cc,sec:'',label:'',n:0,groups:0,staff:3,room:'',day:0,slot:'M',t0:DEF.M[0],t1:DEF.M[1],mgr:''})}
+  if(a==='add-med'){D.med=D.med||[];D.med.push({id:uid(),course:'',kind:'lec',topic:'',date:'',t0:'',t1:'',room:'',by:[]})}
+  if(a==='del-med')D.med=(D.med||[]).filter(x=>x.id!==id);
+  if(a==='del-sec'){D.sections=D.sections.filter(s=>s.id!==id);D.lectures=(D.lectures||[]).filter(x=>x.sid!==id)}
+  if(a!=='reset'&&a!=='del-term'&&a!=='add-med'&&a!=='del-med')D.stale=true;
+  save();render();if(a.startsWith('del'))toast('ลบแล้ว',1);if(a==='reset')toast('กลับเป็นข้อมูลตัวอย่างแล้ว',1);
+});
+/* an edit saved outside the modal (and a delete) is checked against every unlocked term at once; edits in the modal when บันทึก is pressed */
+document.addEventListener('change',e=>{if(e.target.dataset.c&&!document.getElementById('dlg').open)checkAll()});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b&&/^del-/.test(b.dataset.act)&&!document.getElementById('dlg').open)checkAll(1)});
+// ---- tables show text; add/edit happen in a modal. Edits apply live; ยกเลิก restores the snapshot taken when the modal opened.
+{const CTL='input,select,textarea';
+ const keyOf=tr=>{const c=tr.querySelector('[data-c][data-id]');return c?tr.closest('table').id+'|'+c.dataset.c+'|'+c.dataset.id:''};
+ const val=el=>{if(el.type==='password')return el.dataset.set?'ตั้งแล้ว':'';if(el.type==='checkbox')return el.checked?(el.closest('label')?el.closest('label').textContent.trim():'✓'):'';
+   if(el.tagName==='SELECT'){if((el.classList.contains('add')||el.dataset.nodisp!==undefined)&&!el.value)return '';/* data-nodisp: an empty choice shows nothing in the row */const o=el.selectedOptions[0];return o?o.textContent.trim():''}return el.value};
+ function dispOf(td){const d=document.createElement('span');d.className='disp';const c=td.cloneNode(true);
+   c.querySelectorAll('.tm').forEach(m=>m.replaceWith(document.createTextNode([...m.querySelectorAll('select')].map((s,i)=>val(td.querySelectorAll('.tm select')[i]||s)).filter(Boolean).join(', '))));
+   const src=[...td.querySelectorAll(CTL)].filter(e=>!e.closest('.tm'));
+   [...c.querySelectorAll(CTL)].filter(e=>!e.closest('.tm')).forEach((e,i)=>{const o=src[i],v=o?val(o):'';const L=e.closest('label');
+     if(e.type==='checkbox'&&L){L.replaceWith(document.createTextNode(v?' · '+v:''));return}e.replaceWith(document.createTextNode(v))});
+   d.append(...c.childNodes);if(!d.textContent.trim()&&!d.querySelector('button'))d.innerHTML='<span class="mt">–</span>';return d}
+ function roify(){document.querySelectorAll('table.ed tbody tr:not([data-ro]):not(.det)').forEach(tr=>{tr.dataset.ro=1;let any=false;
+   for(const td of tr.cells){if(!td.querySelector(CTL))continue;any=true;const o=document.createElement('span');o.className='orig';o.hidden=true;const d=td.hasAttribute('data-btnonly')?Object.assign(document.createElement('span'),{className:'disp'}):dispOf(td);/* data-btnonly: the cell shows only its edit button */o.append(...td.childNodes);td.append(o,d);td.classList.add('ro')}
+   if(!any)return;const b=document.createElement('button');b.type='button';b.className='edt';b.dataset.edit='1';b.textContent='แก้ไข';
+   const del=[...tr.querySelectorAll('button.del')].find(x=>!x.closest('.orig'));if(del)del.before(b);else{const L=tr.cells[tr.cells.length-1];(L.querySelector('.disp')||L).append(b)}})}
+ new MutationObserver(()=>queueMicrotask(roify)).observe(document.body,{childList:true,subtree:true});
+ const dlg=document.getElementById('dlg'),body=document.getElementById('dlg-b');let M=null;
+ // a section must always have a course and a sec: the modal will not save without them
+ const REQ=el=>(el.dataset.c==='sections'&&(el.dataset.f==='course'||el.dataset.f==='sec'))||(el.dataset.c==='med'&&['course','date','t0','t1','by'].includes(el.dataset.f));
+ function missing(){if(!M)return '';const[,c,id]=M.key.split('|');M.bad='';
+   {const k=Object.keys(BADD).find(k=>k.startsWith(c+'|'+id+'|'));if(k){M.bad=BADD[k];return DMYMSG}}
+   if(c==='sections'){const s=D.sections.find(x=>x.id===id);if(!s)return '';const no=[!s.course&&'วิชา',!String(s.sec??'').trim()&&'sec'].filter(Boolean);M.bad=!s.course?'course':'sec';return no.length?'กรอก '+no.join(' และ ')+' ก่อนบันทึก':''}
+   if(c==='med'){const e=(D.med||[]).find(x=>x.id===id);if(!e)return '';const L=[['course','วิชา'],['date','วันที่'],['t0','เวลาเริ่ม'],['t1','เวลาถึง'],['by','ผู้สอน']].filter(([k])=>k==='by'?!(e.by||[]).length:!e[k]);
+     if(L.length){M.bad=L[0][0];return 'กรอก '+L.map(x=>x[1]).join(', ')+' ก่อนบันทึก'}if(mins(e.t1)<=mins(e.t0)){M.bad='t1';return 'เวลาถึงต้องหลังเวลาเริ่ม'}}
+   return ''}
+ function head(tr,td){const tb=tr.closest('table'),hr=tb.tHead&&tb.tHead.rows[0];if(!hr)return '';let x=0;for(const c of tr.cells){if(c===td)break;x+=c.colSpan}
+   let y=0;for(const h of hr.cells){if(y===x)return h.textContent.trim();y+=h.colSpan}return ''}
+ function fill(){const rows=[...document.querySelectorAll('table.ed tbody tr:not(.det)')];let tr=rows.find(r=>keyOf(r)===M.key);
+   if(!tr){const[,c,id]=M.key.split('|');tr=rows.find(r=>{const e=r.querySelector('[data-c="'+c+'"][data-id="'+CSS.escape(id)+'"]');return e&&e.closest('tr')===r});if(tr)M.key=keyOf(tr)}
+   if(!tr){close(true);return}
+   const af=document.activeElement&&body.contains(document.activeElement)?[...body.querySelectorAll(CTL)].indexOf(document.activeElement):-1;
+   const gp=tr.classList.contains('gp');body.innerHTML='';
+   for(const td of tr.cells){const o=td.querySelector(':scope>.orig');if(!o)continue;const f=document.createElement('div');f.className='fl';
+     const cs=o.querySelectorAll(CTL),al=cs.length===1&&cs[0].getAttribute('aria-label');let h=head(tr,td);if(gp||!h||(td.colSpan>1&&al))h=al||h;else if(h.includes(' / '))h=h.split(' / ')[1];
+     const s=document.createElement('span');s.textContent=h;const c=document.createElement('div');c.append(...o.cloneNode(true).childNodes);if([...c.querySelectorAll(CTL)].some(REQ)){const q=document.createElement('b');q.className='req';q.textContent=' *';s.append(q)}c.querySelectorAll('button').forEach(b=>b.remove());
+     c.querySelectorAll('select').forEach((e,i)=>{e.value=o.querySelectorAll('select')[i].value});f.append(s,c);body.append(f)}
+   {const wc=tr.querySelector('td.medwarn');if(wc&&wc.textContent.trim()){const w=document.createElement('div');w.className='warn';w.innerHTML=wc.innerHTML;body.append(w)}}
+   document.getElementById('dlg-s').textContent=[...tr.cells].filter(td=>!td.classList.contains('ro')&&!td.classList.contains('medwarn')).map(td=>{const z=td.cloneNode(true);z.querySelectorAll('button').forEach(b=>b.remove());return z.textContent.trim()}).filter(Boolean).join(' · ');
+   const all=body.querySelectorAll(CTL);if(af>=0&&all[af])all[af].focus()}
+ function open(tr,snap,isNew){M={key:keyOf(tr),snap,isNew};document.getElementById('dlg-e').hidden=true;const sec=tr.closest('.view').querySelector('h2');
+   document.getElementById('dlg-t').textContent=(isNew?'เพิ่ม':'แก้ไข')+' · '+(z=>{z.querySelectorAll('.cnt').forEach(x=>x.remove());return z.textContent.trim()})((tr.closest('table').closest('.part,.view').querySelector('h3,h2')||sec).cloneNode(true));
+   fill();dlg.showModal();const f=body.querySelector(CTL);if(f){f.focus();if(f.select&&f.type!=='checkbox')try{f.select()}catch(_){}}}
+ function close(keep){if(!M)return;for(const k in BADD)delete BADD[k];if(!keep){R=JSON.parse(M.snap);pick();save();render()}M=null;if(dlg.open)dlg.close();if(keep)checkAll()}
+ body.addEventListener('change',()=>setTimeout(()=>{if(!M)return;fill();const m=document.getElementById('dlg-e');if(!m.hidden){const e=missing();m.textContent=e;m.hidden=!e}},0));
+ document.getElementById('dlg-ok').onclick=()=>{document.activeElement&&document.activeElement.blur();setTimeout(()=>{const e=missing();if(e){const m=document.getElementById('dlg-e');m.textContent=e;m.hidden=false;const el=body.querySelector('[data-f="'+M.bad+'"]');if(el){el.setAttribute('aria-invalid','true');el.focus()}return}close(true)},0)};
+ document.getElementById('dlg-x').onclick=()=>close(false);
+ dlg.addEventListener('cancel',e=>{e.preventDefault();close(false)});
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-edit]');if(b){open(b.closest('tr'),JSON.stringify(R),false);return}
+   const a=e.target.closest('[data-act^="add-"]');if(!a)return;const v=a.closest('.view'),snap=JSON.stringify(R);
+   const before=new Set([...v.querySelectorAll('table.ed tbody tr:not(.det)')].map(keyOf));
+   setTimeout(()=>{const tr=[...v.querySelectorAll('table.ed tbody tr:not(.det)')].find(r=>{const k=keyOf(r);return k&&!before.has(k)});if(tr)open(tr,snap,true)},0)},true);
+ roify()}// ---- export: weekly timetable pages laid out like the department's PDF (A4 landscape, one week per page)
+{const XC=['#9dc3e6','#f8cbad','#ffccff','#c5e0b4','#7fe3ff','#ffe699','#d9c3f0'];
+ const M0=480,M1=720,A0=780,A1=1200;
+ // op.weeks: only these weeks; op.who: only this teacher's lectures and labs; op.today: yyyy-mm-dd to highlight; op.embed: shown inside the page
+ function ttDoc(op){op=op||{};/* รายวิชาคณะแพทย์ come only from menu 5 (MO): their master topics, lab leads and sections are not shown */const isMed=code=>!!(CS().find(c=>c.code===code)||{}).med;
+  const S=sessions().filter(x=>!x.tp.med),O=lecOcc().filter(o=>!o.c.med),MO=medOcc().filter(o=>o.day<5&&(!op.who||o.by.includes(op.who))),labS=D.sections.filter(s=>s.lab!==false&&!isMed(s.course)),ck={};let ci=0;const col=k=>ck[k]||(ck[k]=XC[ci++%XC.length]);
+  const mine=x=>!op.who||(D.asg[x.key]||[]).includes(op.who);
+  /* a personal timetable has only the weeks in which that person teaches or supervises */
+  let weeks=[...new Set([...S.filter(mine).map(x=>x.week),...O.filter(o=>!op.who||o.by.includes(op.who)).map(o=>o.week),...MO.map(o=>o.week)])].sort((a,b)=>a-b);if(op.weeks)weeks=weeks.filter(w=>op.weeks.includes(w));
+  const lbl=s=>(s.label?' '+esc(s.label):''),sc=s=>(s.sec!==''&&s.sec!=null?' sec '+esc(s.sec):''),hol=d=>D.set.holidays.includes(ymd(d));
+  /* a teacher code as HTML; in ตารางสอนรายบุคคล the person's own code is highlighted green */
+  const cd=id=>{const c=esc(tcode(id));return op.who&&id===op.who?'<span class="me">'+c+'</span>':c};
+  const pages=weeks.map(w=>{const ev=[[],[],[],[],[]],SW=S.filter(x=>x.week===w&&mine(x)),OW=O.filter(o=>o.week===w&&(!op.who||o.by.includes(op.who)));
+    // lectures: one box per course + day + time + room
+    const lg={};for(const o of OW){const k=o.day+'|'+o.a+'|'+o.b+'|'+(o.L.room||'')+'|'+o.c.code;const g=lg[k]||(lg[k]={day:o.day,a:o.a,b:o.b,room:o.L.room||'',c:o.c,secs:new Map(),tops:new Map()});
+      const s=D.sections.find(s=>s.id===o.L.sid);if(s)g.secs.set(s.id,s);g.tops.set(o.m.id,o)}
+    for(const g of Object.values(lg)){const ss=[...g.secs.values()].sort((a,b)=>(+a.sec||0)-(+b.sec||0)),tp=[...g.tops.values()];
+      const who=tp.length>1?tp.map(o=>(o.by.map(cd).join('/')||'-')+(o.m.hrs?' ('+o.m.hrs+')':'')).join(', '):(tp[0].by.map(cd).join(', ')||'-');
+      const h=ss.length===1?`<b>Lec ${esc(g.c.code)}</b>${lbl(ss[0])}${sc(ss[0])}<br>${esc(g.room)} (${ss[0].n||0})<br><span class="r">${who}</span>`
+        :`<b>Lec ${esc(g.c.code)}</b><br>${ss.map(s=>'sec '+esc(s.sec)+' ('+(s.n||0)+')').join(', ')}<br><b>${esc(g.room)}</b>/<span class="r">${who}</span>`;
+      ev[g.day].push({a:g.a,b:g.b,h,bg:col(g.c.code+'|'+g.room),lec:1})}
+    // labs: every lab section, with this week's topic and supervisors, or "-" when it has no lab this week
+    const done=new Set();
+    for(const x of SW){(x.s.ids||[x.s.id]).forEach(id=>done.add(id));const A=(D.asg[x.key]||[]).filter(Boolean);
+      const who=A.length?A.map((id,i)=>i?cd(id):`<span class="r">${cd(id)}</span>`).join(', '):'-';
+      ev[x.day].push({a:x.t[0],b:x.t[1],h:`<b>Lab ${esc(x.s.course)}${lbl(x.s)}${sc(x.s)}</b><br>${esc(x.s.room)} (${x.s.n||0})${x.s.groups?' = <span class="g">'+x.s.groups+' กลุ่ม</span>':''}<br>${esc(x.tp.name)}: ${who}`})}
+    if(!op.who)for(const s of labS){if(done.has(s.id))continue;const[a,b]=tOf(s);ev[+s.day].push({a,b,h:`<b>Lab ${esc(s.course)}${lbl(s)}${sc(s)}</b><br>${esc(s.room)} (${s.n||0})<br>-`})}
+    // รายวิชาคณะแพทย์
+    const MW=MO.filter(o=>o.week===w);
+    for(const o of MW)ev[o.day].push({a:o.a,b:o.b,h:`<b>${o.e.kind==='lab'?'Lab':'Lec'} ${esc(o.e.course)}</b> คณะแพทย์${o.e.room?'<br>'+esc(o.e.room):''}${o.e.topic?'<br>'+esc(o.e.topic):''}<br><span class="r">${o.by.map(cd).join(', ')||'-'}</span>`,bg:'#e7e6e6',lec:o.e.kind==='lab'?0:1});
+    const medL=MW.map(o=>'<b>'+esc(o.e.course)+':</b> '+esc(o.e.topic||o.kind)+' <span class="r">('+(o.by.map(cd).join('/')||'-')+')</span>').join(', ');
+    // header lines
+    const byC=(L,f)=>{const m={};L.forEach(v=>{const k=f(v);(m[k.c]||(m[k.c]=new Map())).set(k.id,k.t)});return Object.entries(m).map(([c,M])=>'<b>'+esc(c)+':</b> '+[...M.values()].join(', ')).join(', ')};
+    const lecL=byC(OW,o=>({c:o.c.code,id:o.m.id,t:esc(o.m.name)+' <span class="r">('+(o.by.map(cd).join('/')||'-')+')</span>'}));
+    const labL=byC(SW,x=>{const p=D.plan[x.tp.id]||{},ld=[...new Set(Object.values(p.rooms||{}).filter(Boolean))].map(cd);return {c:x.tp.course,id:x.tp.id,t:esc(x.tp.name)+' <span class="r">('+(ld.join('/')||esc(mgrTx(x.tp.course)))+')</span>'}});
+    // grid
+    let rows='',total=0;const lanesOf=d=>{const L=[];ev[d].sort((p,q)=>(q.lec||0)-(p.lec||0)||p.a-q.a).forEach(e=>{e.a=Math.max(M0,Math.round(e.a/30)*30);e.b=Math.min(A1,Math.round(e.b/30)*30);if(e.a>=M1&&e.a<A0)e.a=A0;
+      let i=L.findIndex(l=>l.every(o=>o.b<=e.a||o.a>=e.b));if(i<0){L.push([]);i=L.length-1}L[i].push(e)});return L.length?L:[[]]};
+    const LS=[0,1,2,3,4].map(lanesOf);LS.forEach(l=>total+=l.length);let first=true;
+    const seg=(lane,t0,t1)=>{let h='';for(let t=t0;t<t1;){const e=lane.find(e=>Math.max(e.a,t0)===t&&e.b>t);if(e){const b=Math.min(e.b,t1),n=(b-t)/30;h+=`<td colspan="${n}" class="ev"${e.bg?` style="background:${e.bg}"`:''}>${e.h}</td>`;t=b}else{const nx=Math.min(t1,...lane.map(e=>Math.max(e.a,t0)).filter(a=>a>t));h+=`<td colspan="${(nx-t)/30}"></td>`;t=nx}}return h};
+    LS.forEach((L,d)=>{const dt=dateOf(w,d),hd=hol(dt);L.forEach((lane,i)=>{rows+='<tr>'+(i?'':`<td class="day${op.today===ymd(dt)?' today':''}" rowspan="${L.length}"><b>${DAYS[d]}</b><br>${th(dt)}${hd?'<br><span class="r">วันหยุดราชการ</span>':''}</td>`)+seg(lane,M0,M1)+(first?`<td class="lunch" rowspan="${total}"><span>12.00–13.00</span></td>`:'')+seg(lane,A0,A1)+'</tr>';first=false})});
+    const hh=(a,b)=>{let h='';for(let t=a;t<b;t+=60)h+=`<th colspan="2">${hm(t).replace(/^0/,'')}–${hm(t+60).replace(/^0/,'')}</th>`;return h};
+    return `<section class="pg"><h2>Week ${w}</h2><p><b>บรรยาย</b> ${lecL||'-'}</p><p><b>ปฏิบัติการ</b> ${labL||'ว่าง'}</p>${medL?'<p><b>รายวิชาคณะแพทย์</b> '+medL+'</p>':''}
+      <table><colgroup><col class="cd">${'<col>'.repeat(8)}<col class="cl">${'<col>'.repeat(14)}</colgroup><thead><tr><th>วัน</th>${hh(M0,M1)}<th></th>${hh(A0,A1)}</tr></thead><tbody>${rows}</tbody></table></section>`});
+  const P=op.who&&T(op.who),title=(P?'ตารางสอนรายบุคคล '+P.code+' '+(P.name||'')+' ':'ตารางสอนและคุมแล็บ ')+tl(D);
+  return `<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;600;700&display=swap" rel="stylesheet"><style>
+@page{size:A4 landscape;margin:8mm}
+p.draft{color:#c00;font-weight:700;font-size:14px;text-align:center;margin:0 0 8px}
+body{margin:0;padding:16px;font:11px/1.45 "IBM Plex Sans Thai",Tahoma,sans-serif;color:#000;background:#fff}
+h1{font-size:18px;text-align:center;margin:0 0 6px}
+.pg{break-after:page;page-break-after:always;margin-bottom:28px}
+.pg:last-child{break-after:auto;margin-bottom:0}
+h2{font-size:14px;text-align:center;text-decoration:underline;margin:4px 0 8px}
+p{margin:2px 0 4px;font-size:12px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;margin-top:6px}
+th,td{border:1px solid #000;padding:3px 2px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}
+th{font-weight:600;font-size:10.5px}
+col.cd{width:7.5%}col.cl{width:3%}
+td.day{font-size:11px}
+td.ev{font-size:10.5px}
+td.lunch{padding:0}
+td.lunch span{writing-mode:vertical-rl;transform:rotate(180deg);display:inline-block;white-space:nowrap}
+.r{color:#d00000}
+.me{color:#00a040;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.g{background:#ffff00}
+td.today{background:#fff2cc;font-weight:700}
+body.em{padding:8px}body.em h1{display:none}body.em .pg{margin-bottom:12px}
+@media print{body{padding:0}h1{display:none}}
+</style></head><body${op.embed?' class="em"':''}><h1>${esc(title)}</h1>${D.locked?'':'<p class="draft">ตารางสอนนี้อยู่ระหว่างพิจารณา อาจมีการเปลี่ยนแปลง</p>'}${pages.join('')||'<p>ยังไม่มีคาบเรียน</p>'}<\/body><\/html>`}
+ const xp=document.getElementById('xp'),fr=document.getElementById('xp-f');let doc='',xpName='';
+ document.addEventListener('click',e=>{if(!e.target.closest('[data-xp]'))return;doc=ttDoc();xpName='';document.getElementById('xp-t').textContent='ตารางสอนและคุมแล็บ '+tl(D);fr.srcdoc=doc;xp.hidden=false});
+ // ---- timetable page for everyone: the term that today falls in, overall or one teacher
+ const TTS={tab:'all',term:'',week:null,who:''};
+ // the timetable page shows finished terms (locked) and terms whose lab supervisors have been drawn but are not locked yet (marked as under review)
+ const DONE=()=>R.terms.filter(t=>t.locked||Object.keys(t.asg||{}).length>0);
+ const DRAFT='ตารางสอนนี้อยู่ระหว่างพิจารณา อาจมีการเปลี่ยนแปลง';
+ const termByDate=(d,A)=>{const t=ymd(d),L=(A||R.terms).filter(x=>x.set&&x.set.start).sort((a,b)=>a.set.start.localeCompare(b.set.start));let r=null;for(const x of L)if(x.set.start<=t)r=x;return r||L[0]||D};
+ const weekOf=(X,d)=>Math.floor((new Date(d.getFullYear(),d.getMonth(),d.getDate())-pd(X.set.start))/864e5/7)+1;
+ window.resetTT=()=>{TTS.term='';TTS.week=null;TTS.who=ME||''};
+ const withTerm=(X,f)=>{const o=D;D=X;try{return f()}finally{D=o}};
+ function duties(who,today){const out=[];
+   // sections taught a topic together (same date, time and room) are one lecture: one row, with their sections listed
+   const lg=new Map();
+   for(const o of lecOcc()){if(!o.by.includes(who)||o.c.med)continue;const d=dateOf(o.week,o.day);
+     const k=o.m.id+'|'+ymd(d)+'|'+o.a+'|'+o.b+'|'+(o.L.room||'');let r=lg.get(k);
+     if(!r){r={d,a:o.a,b:o.b,k:'บรรยาย',c:o.c.code,secs:[],tp:o.m.name,room:o.L.room||'',role:o.ori?'ผู้จัดการรายวิชา (ไม่นับ)':'ผู้สอน',x:o.ori};lg.set(k,r);out.push(r)}
+     const s=o.L.sid&&D.sections.find(s=>s.id===o.L.sid);if(s&&s.sec!==''&&s.sec!=null)r.secs.push(String(s.sec))}
+   for(const r of lg.values()){const q=[...new Set(r.secs)].sort((a,b)=>(+a||0)-(+b||0)||a.localeCompare(b));if(q.length)r.c+=' sec '+q.join(', ');delete r.secs}
+   for(const x of sessions()){if(x.tp.med)continue;const A=(D.asg[x.key]||[]).filter(Boolean),i=A.indexOf(who);if(i<0)continue;
+     out.push({d:x.date,a:x.t[0],b:x.t[1],k:'ปฏิบัติการ',c:x.s.course+(x.s.sec?' sec '+x.s.sec:''),tp:x.tp.name,room:x.s.room||'',role:x.tp.ori?'ผู้จัดการรายวิชา (ไม่นับ)':i?'ผู้คุม lab':'หัวหน้าแล็บ',x:x.tp.ori})}
+   for(const o of medOcc()){if(!o.by.includes(who))continue;out.push({d:o.d,a:o.a,b:o.b,k:o.kind,c:o.e.course+' (คณะแพทย์)',tp:o.e.topic||'',room:o.e.room||'',role:'ผู้สอน',x:false})}
+   return out.sort((p,q)=>p.d-q.d||p.a-q.a)}
+ const ttf=document.getElementById('tt-f');ttf.onload=()=>{try{const b=ttf.contentDocument.body;ttf.style.height=Math.ceil(b.getBoundingClientRect().height+parseFloat(getComputedStyle(b).marginTop)+parseFloat(getComputedStyle(b).marginBottom))+4+'px'}catch(_){}};   /* fit the frame to its content (documentElement.scrollHeight never drops below the frame's own height) */
+ renderTT=function(){if(!document.getElementById('v-tt').classList.contains('on'))return;
+   const FIN=DONE(),none=!FIN.length;['tt-tabs','tt-list'].forEach(id=>document.getElementById(id).hidden=none);ttf.hidden=none;document.getElementById('tt-term').closest('.ctrl').hidden=none;
+   if(none){document.getElementById('tt-name').textContent='';document.getElementById('tt-hint').textContent='ยังไม่มีตารางสอน';document.getElementById('tt-draft').hidden=true;ttf.removeAttribute('srcdoc');return}
+   const now=new Date(),today=ymd(now),cur=termByDate(now,FIN),X=FIN.find(t=>t.id===TTS.term)||cur;TTS.term=X.id;
+   withTerm(X,()=>{const TS=D.teachers.filter(t=>t.work!==false);if(!TS.some(t=>t.id===TTS.who))TTS.who=(TS.some(t=>t.id===ME)?ME:(TS[0]||{}).id)||'';
+     /* the week list follows the timetable: in ตารางสอนรายบุคคล only the weeks in which that person teaches or supervises */
+     const wo=TTS.tab==='me'?TTS.who:'',S=sessions().filter(x=>!x.tp.med&&(!wo||(D.asg[x.key]||[]).includes(wo))),O=lecOcc().filter(o=>!o.c.med&&(!wo||o.by.includes(wo))),weeks=[...new Set([...S.map(x=>x.week),...O.map(o=>o.week),...medOcc().filter(o=>o.day<5&&(!wo||o.by.includes(wo))).map(o=>o.week)])].sort((a,b)=>a-b),cw=weekOf(X,now);
+     if(TTS.week==null)TTS.week=weeks.includes(cw)?cw:(weeks.find(w=>w>=cw)||weeks[weeks.length-1]||'all');
+     if(TTS.week!=='all'&&!weeks.includes(TTS.week))TTS.week=weeks[0]||'all';
+     const me=TTS.tab==='me',P=T(TTS.who);
+     document.getElementById('tt-name').textContent=tl(X);{const dr=document.getElementById('tt-draft');dr.textContent=DRAFT;dr.hidden=!!X.locked}
+     document.getElementById('tt-hint').textContent=cw<1?`วันนี้ ${th(now)} ยังไม่เปิด${tl(X)} (สัปดาห์ที่ 1 เริ่ม ${th(pd(X.set.start))})`:X===cur?`วันนี้ ${th(now)} ตรงกับ${tl(X)} สัปดาห์ที่ ${cw}`:`กำลังดู${tl(X)} (วันนี้ ${th(now)} อยู่ใน${tl(cur)})`;
+     document.getElementById('tt-tabs').innerHTML=[['all','ตารางสอนรวม','ทุกวิชา ทุก section'],['me','ตารางสอนรายบุคคล',P?P.code+' '+(P.name||''):'']].map(([k,l,s])=>`<button type="button" role="tab" data-tttab="${k}" aria-pressed="${TTS.tab===k}" aria-selected="${TTS.tab===k}"><b>${l}</b>${esc(s)}</button>`).join('');
+     document.getElementById('tt-term').innerHTML=FIN.slice().sort(byTerm).map(t=>`<option value="${esc(t.id)}"${t===X?' selected':''}>${esc(tl(t))}${t===cur?' (ปัจจุบัน)':''}${t.locked?'':' · ระหว่างพิจารณา'}</option>`).join('');
+     document.getElementById('tt-week').innerHTML=`<option value="all"${TTS.week==='all'?' selected':''}>ทั้งภาค</option>`+weeks.map(w=>`<option value="${w}"${w===TTS.week?' selected':''}>สัปดาห์ที่ ${w} (${th(dateOf(w,0))} – ${th(dateOf(w,4))})${w===cw?' · สัปดาห์นี้':''}</option>`).join('');
+     document.getElementById('tt-pl').hidden=!me;
+     document.getElementById('tt-who').innerHTML=TS.map(t=>`<option value="${esc(t.id)}"${t.id===TTS.who?' selected':''}>${esc(t.code+' '+(t.name||''))}${t.id===ME?' (ฉัน)':''}</option>`).join('');
+     ttf.srcdoc=ttDoc({weeks:TTS.week==='all'?null:[TTS.week],who:me?TTS.who:'',today,embed:1});
+     let h='';if(me&&P){const LA=duties(TTS.who),L=LA.filter(r=>!r.x),left=L.filter(r=>ymd(r.d)>=today).length,nl=L.filter(r=>r.k==='บรรยาย').length;
+       h=`<h3>รายการสอนและคุมแล็บของ ${esc(P.code+' '+(P.name||''))} ทั้งภาค</h3><p class="hint">ทั้งหมด ${L.length} ครั้ง (บรรยาย ${nl}, ปฏิบัติการ ${L.length-nl}) เหลืออีก ${left} ครั้งนับจากวันนี้ ไม่นับ Orientation</p>
+       <div class="scroll"><table><thead><tr><th>สัปดาห์</th><th>วันที่</th><th>เวลา</th><th>ประเภท</th><th>วิชา</th><th>หัวข้อ</th><th>ห้อง</th><th>หน้าที่</th></tr></thead><tbody>${LA.map(r=>{const y=ymd(r.d);return `<tr class="${y<today?'past':y===today?'today':''}"${X.set.holidays.includes(y)?' style="color:var(--red)"':''}><td>${weekOf(X,r.d)}</td><td>${DS[(r.d.getDay()+6)%7]||''} ${th(r.d)}${X.set.holidays.includes(y)?' (วันหยุด)':''}</td><td>${hm(r.a)}–${hm(r.b)}</td><td>${r.k}</td><td>${esc(r.c)}</td><td>${esc(r.tp)}</td><td>${esc(r.room)}</td><td>${r.role}</td></tr>`}).join('')||'<tr><td colspan="8" class="hint">ไม่มีคาบสอนหรือคุมแล็บในปีภาคนี้</td></tr>'}</tbody></table></div>`}
+     document.getElementById('tt-list').innerHTML=h})};
+ document.addEventListener('click',e=>{const b=e.target.closest('[data-tttab]');if(b){TTS.tab=b.dataset.tttab;renderTT();return}
+   if(e.target.id==='tt-xp'){const X=R.terms.find(t=>t.id===TTS.term)||D;withTerm(X,()=>{const me=TTS.tab==='me',P=me&&T(TTS.who);doc=ttDoc({who:me?TTS.who:''});xpName=(P?'ตารางสอน '+P.code+' ':'ตารางสอน ')+tl(X).replace('/','-')+'.html';
+     document.getElementById('xp-t').textContent=(P?'ตารางสอนรายบุคคล '+P.code+' ':'ตารางสอนและคุมแล็บ ')+tl(X)});fr.srcdoc=doc;xp.hidden=false}});
+ document.addEventListener('change',e=>{const id=e.target.id;if(id==='tt-term'){TTS.term=e.target.value;TTS.week=null;renderTT()}else if(id==='tt-week'){TTS.week=e.target.value==='all'?'all':+e.target.value;renderTT()}else if(id==='tt-who'){TTS.who=e.target.value;renderTT()}});
+ document.getElementById('xp-close').onclick=()=>{xp.hidden=true};
+ document.getElementById('xp-print').onclick=()=>{try{fr.contentWindow.focus();fr.contentWindow.print()}catch(_){toast('พิมพ์จากหน้านี้ไม่ได้ ให้กดดาวน์โหลดไฟล์แล้วเปิดพิมพ์')}};
+ let dlp=window.claude&&window.claude.use?window.claude.use('downloads').catch(()=>null):Promise.resolve(null);
+ document.getElementById('xp-dl').onclick=async()=>{const fn=xpName||('ตารางสอน '+tl(D).replace('/','-')+'.html'),dl=await dlp;
+   if(dl){try{await dl.save({filename:fn,data:doc});toast('บันทึกไฟล์แล้ว เปิดไฟล์แล้วสั่งพิมพ์เป็น PDF ได้')}catch(_){toast('ยกเลิกการบันทึกไฟล์')}return}
+   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([doc],{type:'text/html'}));a.download=fn;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000)};
+ addEventListener('keydown',e=>{if(e.key==='Escape'&&!xp.hidden)xp.hidden=true})}// unlocking a term needs the password of any administrator
+function askAdmin(name){const d=document.getElementById('pwdlg'),p=document.getElementById('pw-p'),er=document.getElementById('pw-e'),f=document.getElementById('pw-f');
+  const admins=Object.values(R.users||{}).filter(u=>u.role==='admin'&&u.hash);
+  if(!admins.length){toast('ยังไม่มีผู้ดูแลระบบที่ตั้งรหัสผ่าน ตั้งได้ที่ข้อมูลตั้งต้น อาจารย์ แล้วค่อยปลดล็อก');return Promise.resolve(false)}
+  document.getElementById('pw-s').textContent=name+' ใส่รหัสผ่านของผู้ดูแลระบบคนใดคนหนึ่ง';p.value='';er.textContent='';
+  return new Promise(res=>{let done=false;const end=v=>{if(done)return;done=true;f.onsubmit=null;document.getElementById('pw-x').onclick=null;d.oncancel=null;if(d.open)d.close();res(v)};
+    f.onsubmit=async e=>{e.preventDefault();const pw=p.value;if(window.SSP_AUTH){let ok=false;try{const r=await fetch('api/verify-admin',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})});ok=r.ok&&(await r.json()).ok}catch(_){}if(ok){end(true);return}er.textContent='รหัสผ่านไม่ถูกต้อง';p.select();return}for(const u of admins)if(await hpw(u.salt,pw)===u.hash){end(true);return}er.textContent='รหัสผ่านไม่ถูกต้อง';p.select()};
+    document.getElementById('pw-x').onclick=()=>end(false);d.oncancel=e=>{e.preventDefault();end(false)};d.showModal();p.focus()})}// ---- login: users/passwords live in R.users keyed by teacher id (password stored only as salted SHA-256)
+async function hpw(salt,pw){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(salt+':'+pw));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+function needLogin(){if(window.SSP_AUTH)return !!SSP_AUTH.required;return Object.values(R.users||{}).some(u=>u.role==='admin'&&u.hash&&u.user)}
+function setMe(id){ME=id||'';if(ME)sessionStorage.setItem('labroster.me',ME);else sessionStorage.removeItem('labroster.me')}
+function gate(){const lg=document.getElementById('login'),who=document.getElementById('who');
+  if(!needLogin()){lg.hidden=true;who.hidden=true;document.body.classList.remove('ro-user');return}
+  const u=window.SSP_AUTH?(SSP_AUTH.me&&{user:SSP_AUTH.me.user,role:SSP_AUTH.me.role,hash:'*'}):(R.users||{})[ME];if(!u||!u.hash){lg.hidden=false;who.hidden=true;document.body.classList.remove('ro-user');setTimeout(()=>document.getElementById('lg-u').focus(),0);return}
+  lg.hidden=true;const t=(R.mt||[]).find(x=>x.id===ME);who.hidden=false;
+  who.innerHTML=`<span>ผู้ใช้ <b>${esc(t?t.code+' '+t.name:u.user)}</b> · ${u.role==='admin'?'ผู้ดูแลระบบ':'อาจารย์'}</span><button type="button" id="lg-out">ออกจากระบบ</button>`;
+  document.body.classList.toggle('ro-user',u.role!=='admin')}
+document.getElementById('lg-f').addEventListener('submit',async e=>{e.preventDefault();const un=document.getElementById('lg-u').value.trim().toLowerCase(),pw=document.getElementById('lg-p').value,er=document.getElementById('lg-e');
+  if(window.SSP_AUTH){let r=null;try{r=await fetch('api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({user:un,password:pw})})}catch(_){}
+    if(r&&r.ok){er.textContent='';location.hash='tt';location.reload();return}er.textContent=r?'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง':'ติดต่อเซิร์ฟเวอร์ไม่ได้';document.getElementById('lg-p').select();return}
+  const hit=Object.entries(R.users||{}).find(([,u])=>(u.user||'').toLowerCase()===un&&u.hash);
+  if(hit&&await hpw(hit[1].salt,pw)===hit[1].hash){er.textContent='';document.getElementById('lg-p').value='';setMe(hit[0]);gate();resetTT();if(location.hash!=='#tt')location.hash='tt';else show();toast('เข้าสู่ระบบแล้ว')}else{er.textContent='ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง';document.getElementById('lg-p').select()}});
+document.addEventListener('click',e=>{if(e.target.id==='lg-out'&&window.SSP_AUTH){fetch('api/logout',{method:'POST'}).finally(()=>{location.hash='tt';location.reload()});return}if(e.target.id==='lg-out'){setMe('');gate();resetTT();location.hash='tt'}});
+// ---- shared database: one document per row, in tables below; the page loads them, follows other people's changes live,
+// and writes back only the rows an administrator changed. Without the database the data stays in this browser.
+// teachers/{id} rooms/{id} courses/{id} topics/{id} users/{teacherId} terms/{id}
+// term_teachers/{term~teacher} sections/{term~id} lectures/{term~id} lec_plans/{term~topic} lab_plans/{term~topic} assignments/{term~topic~section}
+{const COLS=['teachers','rooms','courses','topics','users','terms','term_teachers','sections','lectures','lec_plans','lab_plans','assignments'];
+ const seg=s=>String(s).replace(/[^A-Za-z0-9_\-.:@]/g,c=>'+'+c.charCodeAt(0).toString(16)),kid=(...a)=>a.map(seg).join('~');
+ const clean=o=>JSON.parse(JSON.stringify(o)),strip=(o,...ks)=>{const r={...o};ks.forEach(k=>delete r[k]);return r},by=k=>(a,b)=>(a[k]??0)-(b[k]??0);
+ function toDocs(R){const M={},put=(c,id,d)=>{M[c+'/'+id]=clean(d)};
+   (R.mt||[]).forEach((x,i)=>put('teachers',seg(x.id),{id:x.id,code:x.code,name:x.name||'',work:x.work!==false,ord:i}));
+   R.rooms.forEach((r,i)=>put('rooms',seg(r.id),{...r,ord:i}));
+   R.courses.forEach((c,i)=>{put('courses',seg(c.id),{...strip(c,'topics'),ord:i});c.topics.forEach((m,j)=>put('topics',seg(m.id),{...m,course:c.id,ord:j}))});
+   for(const [id,u] of Object.entries(R.users||{}))put('users',seg(id),{...u,teacher:id});
+   for(const t of R.terms){put('terms',seg(t.id),strip(t,'teachers','sections','lectures','plan','lplan','asg','lock'));
+     t.teachers.forEach((x,i)=>put('term_teachers',kid(t.id,x.id),{term:t.id,teacher:x.id,active:!!x.active,off:x.off||[],ord:i}));
+     t.sections.forEach((s,i)=>put('sections',kid(t.id,s.id),{...s,term:t.id,ord:i}));
+     (t.lectures||[]).forEach((L,i)=>put('lectures',kid(t.id,L.id),{...L,term:t.id,ord:i}));
+     for(const k in t.plan||{})put('lab_plans',kid(t.id,k),{...t.plan[k],term:t.id,topic:k});
+     for(const k in t.lplan||{})put('lec_plans',kid(t.id,k),{...t.lplan[k],term:t.id,topic:k});
+     for(const k of new Set([...Object.keys(t.asg||{}),...Object.keys(t.lock||{})]))put('assignments',kid(t.id,...k.split('|')),{term:t.id,key:k,staff:(t.asg||{})[k]||null,locked:!!(t.lock||{})[k]})}
+   return M}
+ function fromDocs(C,prev){const L=c=>Object.values(C[c]||{}),R={terms:[],courses:[],rooms:[],users:{},pdfV:prev&&prev.pdfV||6,cur:prev&&prev.cur};
+   R.rooms=L('rooms').sort(by('ord')).map(r=>strip(r,'ord'));
+   R.courses=L('courses').sort(by('ord')).map(c=>({...strip(c,'ord'),topics:L('topics').filter(m=>m.course===c.id).sort(by('ord')).map(m=>strip(m,'ord','course'))}));
+   L('users').forEach(u=>{R.users[u.teacher]=strip(u,'teacher')});
+   const master=L('teachers').sort(by('ord'));R.mt=master.map(m=>({id:m.id,code:m.code,name:m.name||'',work:m.work!==false}));
+   for(const t of L('terms')){const X={...t,plan:{},lplan:{},asg:{},lock:{}},TT=L('term_teachers').filter(x=>x.term===t.id);
+     X.teachers=((t.locked&&t.snap&&t.snap.teachers)||master).map(m=>{const q=TT.find(x=>x.teacher===m.id);return {id:m.id,code:m.code,name:m.name,work:m.work!==false,active:q?!!q.active:true,off:q?(q.off||[]):[]}});
+     X.sections=L('sections').filter(s=>s.term===t.id).sort(by('ord')).map(s=>strip(s,'term','ord'));
+     X.lectures=L('lectures').filter(s=>s.term===t.id).sort(by('ord')).map(s=>strip(s,'term','ord'));
+     L('lab_plans').filter(q=>q.term===t.id).forEach(q=>{X.plan[q.topic]=strip(q,'term','topic')});
+     L('lec_plans').filter(q=>q.term===t.id).forEach(q=>{X.lplan[q.topic]=strip(q,'term','topic')});
+     L('assignments').filter(a=>a.term===t.id).forEach(a=>{if(a.staff)X.asg[a.key]=a.staff;if(a.locked)X.lock[a.key]=true});
+     R.terms.push(X)}
+   return R}
+ const st=(m,c)=>{const e=document.getElementById('dbst');e.textContent=m;e.className='dbst'+(c?' '+c:'')};
+ let db=null,ready=false,pend=false,busy=false,timer=0,dirty=false;const SRV={},SEEN=new Set(),C={};
+ const dlgOpen=()=>[...document.querySelectorAll('dialog')].some(d=>d.open);
+ function apply(){if(!dirty)return;if(pend||busy||dlgOpen()){setTimeout(apply,1000);return}dirty=false;
+   if(!L0())return;const cur=R&&R.cur;R=fromDocs(C,R);if(cur&&R.terms.some(t=>t.id===cur))R.cur=cur;pick();
+   // a term locked before snapshots existed gets its copy of the master data now (once, by an administrator)
+   {const need=R.terms.filter(t=>t.locked&&!t.snap);if(need.length&&isAdmin()){need.forEach(t=>t.snap=mkSnap());save()}}gate();render();show()}
+ const L0=()=>Object.keys(C.terms||{}).length>0;
+ function arrive(c,snap){C[c]=C[c]||{};let changed=false;
+   for(const ch of snap.docChanges()){const p=c+'/'+ch.doc.id;if(ch.type==='removed'){if(p in SRV){delete SRV[p];changed=true}delete C[c][ch.doc.id];continue}
+     const d=ch.doc.data(),s=JSON.stringify(d);C[c][ch.doc.id]=d;if(SRV[p]!==s){SRV[p]=s;changed=true}}
+   if(!snap.metadata.fromCache&&!SEEN.has(c)){SEEN.add(c);changed=true}
+   if(SEEN.size<COLS.length)return;
+   if(!ready){ready=true;if(L0()){dirty=true;apply();st('ฐานข้อมูล: เชื่อมต่อแล้ว','ok')}else st('ฐานข้อมูลยังว่าง เริ่มกรอกข้อมูลได้','ok');return}
+   if(changed&&!snap.metadata.hasPendingWrites){dirty=true;apply()}}
+ async function flush(){if(busy)return;busy=true;
+   try{while(pend){pend=false;const N=toDocs(R),ops=[];
+       for(const p in N){const s=JSON.stringify(N[p]);if(SRV[p]!==s)ops.push({p,d:N[p],s})}
+       for(const p in SRV)if(!(p in N))ops.push({p,del:1});
+       if(!ops.length)continue;st('ฐานข้อมูล: กำลังบันทึก '+ops.length+' แถว…');
+       for(let i=0;i<ops.length;i+=6)await Promise.all(ops.slice(i,i+6).map(async o=>{if(o.del){await db.doc(o.p).delete();delete SRV[o.p]}else{await db.doc(o.p).set(o.d);SRV[o.p]=o.s}}));
+       st('ฐานข้อมูล: บันทึกแล้ว','ok')}}
+   catch(e){st('บันทึกลงฐานข้อมูลไม่สำเร็จ','bad');toast('บันทึกลงฐานข้อมูลไม่สำเร็จ ('+((e&&e.code)||'error')+')')}
+   finally{busy=false}}
+ dbSave=()=>{if(!db||!ready){toast('ยังไม่ได้เชื่อมฐานข้อมูล การแก้ไขนี้ยังไม่ถูกบันทึก');return}pend=true;clearTimeout(timer);timer=setTimeout(flush,400)};
+ if(window.claude&&window.claude.use){st('ฐานข้อมูล: กำลังโหลด…');
+   const to=setTimeout(()=>{if(!ready)st('ยังเชื่อมฐานข้อมูลไม่ได้','bad')},10000);
+   window.claude.use('db').then(d=>{if(!d){clearTimeout(to);st(window.SSP_AUTH&&SSP_AUTH.required&&!SSP_AUTH.me?'':'ไม่ได้เชื่อมฐานข้อมูล','bad');return}db=d;
+     for(const c of COLS)db.collection(c).onSnapshot(s=>{arrive(c,s);if(ready)clearTimeout(to)},e=>{clearTimeout(to);st('ฐานข้อมูลขัดข้อง','bad')})}).catch(()=>st('ไม่ได้เชื่อมฐานข้อมูล','bad'))}
+ else st('ใช้ข้อมูลในเครื่องนี้','')}gate();addEventListener('hashchange',show);
+render();show();
+}
+</script>
+</body>
+</html>

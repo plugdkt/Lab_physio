@@ -1,0 +1,9 @@
+# Production config & secrets
+ssp_up_php/config.php
+.env
+*.log
+
+# Original published .NET binary, zips, and production DB dumps (contain DB credentials / user hashes)
+ssp_up/
+mariadb/
+*.zip

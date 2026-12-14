@@ -1,0 +1,39 @@
+services:
+  db:
+    image: mariadb:11.4
+    container_name: ssp_up_mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: root_local_pass
+      MARIADB_DATABASE: ssp_up
+      MARIADB_USER: ssp_up
+      MARIADB_PASSWORD: ssp_up_local_pass
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci --lower-case-table-names=1
+    ports:
+      - "127.0.0.1:3318:3306"
+    volumes:
+      - ssp_up_db_data:/var/lib/mysql
+      - ./mariadb/mariadb/ssp_up_mariadb.sql:/docker-entrypoint-initdb.d/01_ssp_up.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  web:
+    build:
+      context: ./docker
+      dockerfile: Dockerfile
+    container_name: ssp_up_php_web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "8090:80"
+    volumes:
+      - ./ssp_up_php:/var/www/html:ro
+      - ./docker/config.docker.php:/var/www/html/config.php:ro
+
+volumes:
+  ssp_up_db_data:
